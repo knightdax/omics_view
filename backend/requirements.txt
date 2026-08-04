@@ -7,7 +7,8 @@ scipy>=1.11,<2
 scikit-learn>=1.4,<2
 matplotlib>=3.7,<4
 statsmodels>=0.14,<1
-xgboost>=1.7,<4
+xgboost-cpu>=3,<4; sys_platform == "linux" and platform_machine == "x86_64"
+xgboost>=1.7,<4; sys_platform != "linux" or platform_machine != "x86_64"
 fancyimpute>=0.7,<1
 lifelines>=0.28,<1
 gseapy>=1.1,<2
