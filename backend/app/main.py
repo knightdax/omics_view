@@ -140,10 +140,10 @@ def ingest(request: IngestRequest) -> Dict[str, object]:
     job = create_job("ingest", request.dict())
 
     def run() -> None:
-        update_job(job["id"], status="running", progress=0.01, message="准备下载并入库", started_at=utc_now())
         results = []
         try:
             with _ingest_queue_lock:
+                update_job(job["id"], status="running", progress=0.01, message="准备下载并入库", started_at=utc_now())
                 count = max(1, len(request.modalities))
                 for index, modality in enumerate(request.modalities):
                     base = index / count
@@ -193,12 +193,12 @@ def ingest_batch(request: BatchIngestRequest) -> Dict[str, object]:
     job = create_job("ingest_batch", params)
 
     def run() -> None:
-        update_job(job["id"], status="running", progress=0.01, message=f"准备处理 {len(specs)} 个矩阵", started_at=utc_now())
         imported = []
         skipped = []
         failures = []
         total = max(1, len(specs))
         with _ingest_queue_lock:
+            update_job(job["id"], status="running", progress=0.01, message=f"准备处理 {len(specs)} 个矩阵", started_at=utc_now())
             existing = {
                 (str(row["dataset"]), str(row["version"]), str(row["modality"]))
                 for row in matrix_status()
