@@ -441,7 +441,7 @@ selected_gene_statistics <- bind_rows(lapply(selected_gene_names, function(gene)
   group_0 <- values[labels$Label == 0]
   mean_1 <- mean(group_1, na.rm = TRUE)
   mean_0 <- mean(group_0, na.rm = TRUE)
-  log_fc <- if (is.finite(mean_0) && mean_0 != 0 && mean_1 / mean_0 > 0) log2(mean_1 / mean_0) else NA_real_
+  log_fc <- if (is.finite(mean_0) && is.finite(mean_1) && mean_0 > 0 && mean_1 > 0) log2(mean_1 / mean_0) else NA_real_
   p_value <- tryCatch(t.test(group_1, group_0)$p.value, error = function(error) NA_real_)
   data.frame(
     Gene = gene,
