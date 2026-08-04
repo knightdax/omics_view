@@ -48,6 +48,36 @@ class CatalogTest(unittest.TestCase):
             self.assertIn("_miRNA_aligned.csv", patched)
             self.assertTrue(wrapper.exists())
 
+    def test_heatmap_adapter_honors_genes_and_p_value(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "Heatmap.R"
+            source.write_text(
+                "library(pheatmap)\n"
+                "cancer_type <- 'GBM'\n"
+                "# Filter DEGAll for genes with pValue < 0.05\n"
+                "selected_genes <- DEGAll %>% filter(pValue < 0.05)\n",
+                encoding="utf-8",
+            )
+            runners._prepare_r_analysis(
+                source,
+                root,
+                {
+                    "dataset": "GS-BRCA",
+                    "version": "Top",
+                    "modality": "mRNA",
+                    "genes": ["TP53", "PIK3CA"],
+                    "p_value_cutoff": 0.01,
+                },
+            )
+            patched = (root / "official_analysis_patched.R").read_text(encoding="utf-8")
+            self.assertIn('requested_genes <- c("TP53", "PIK3CA")', patched)
+            self.assertIn("analysis_p_value_cutoff <- 0.01", patched)
+            self.assertIn("expression_data[selected_gene_names, , drop = FALSE]", patched)
+            self.assertIn("annotation_col = annotation_col", patched)
+            self.assertIn("selected_gene_statistics.csv", patched)
+            self.assertNotIn("selected_genes <- DEGAll %>% filter(pValue < 0.05)", patched)
+
 
 class StorageTest(unittest.TestCase):
     def test_ingest_search_and_query_use_sqlite(self) -> None:

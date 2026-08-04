@@ -382,6 +382,93 @@ def _r_string(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def _adapt_selected_gene_heatmap(
+    source: str,
+    genes: List[str],
+    p_value_cutoff: float,
+) -> str:
+    marker = "# Filter DEGAll for genes with"
+    marker_index = source.find(marker)
+    if marker_index < 0:
+        raise RuntimeError("官方 Heatmap.R 结构已变化，无法应用参数适配")
+    gene_vector = "c(" + ", ".join(_r_string(gene) for gene in genes) + ")"
+    tail = f'''# MLOmics parameter adapter: honor the requested genes and P-value cutoff.
+requested_genes <- {gene_vector}
+analysis_p_value_cutoff <- {p_value_cutoff:.12g}
+
+if (length(requested_genes) > 0) {{
+  selected_gene_names <- intersect(requested_genes, rownames(expression_data))
+  missing_gene_names <- setdiff(requested_genes, selected_gene_names)
+  if (length(missing_gene_names) > 0) {{
+    warning(sprintf("Genes not found and skipped: %s", paste(missing_gene_names, collapse = ", ")))
+  }}
+}} else {{
+  selected_gene_names <- DEGAll %>%
+    filter(pValue < analysis_p_value_cutoff & abs(log2FoldChange) > 0.5) %>%
+    arrange(pValue, desc(abs(log2FoldChange))) %>%
+    slice_head(n = 50) %>%
+    pull(Gene)
+}}
+
+if (length(selected_gene_names) == 0) {{
+  stop("No requested or significant genes are available for this matrix")
+}}
+
+# Preserve the official differential statistics as a reproducible side artifact.
+selected_gene_statistics <- DEGAll %>%
+  filter(Gene %in% selected_gene_names) %>%
+  mutate(Significant = pValue < analysis_p_value_cutoff) %>%
+  arrange(match(Gene, selected_gene_names))
+write.csv(
+  selected_gene_statistics,
+  file.path(Sys.getenv("MLOMICS_OUTPUT_DIR"), "selected_gene_statistics.csv"),
+  row.names = FALSE
+)
+
+# Plot genes as rows and samples as columns, with sample labels as annotations.
+heatmap_matrix <- as.matrix(expression_data[selected_gene_names, , drop = FALSE])
+storage.mode(heatmap_matrix) <- "numeric"
+label_values <- labels$Label
+valid_samples <- !is.na(label_values) & label_values %in% c(0, 1)
+heatmap_matrix <- heatmap_matrix[, valid_samples, drop = FALSE]
+label_values <- label_values[valid_samples]
+heatmap_matrix[!is.finite(heatmap_matrix)] <- NA
+
+# Row-wise Z scores make expression patterns comparable between genes.
+gene_means <- rowMeans(heatmap_matrix, na.rm = TRUE)
+gene_sds <- apply(heatmap_matrix, 1, sd, na.rm = TRUE)
+valid_genes <- is.finite(gene_means) & is.finite(gene_sds) & gene_sds > 0
+if (!all(valid_genes)) {{
+  warning(sprintf("Skipped %d constant or invalid genes", sum(!valid_genes)))
+}}
+heatmap_matrix <- heatmap_matrix[valid_genes, , drop = FALSE]
+gene_means <- gene_means[valid_genes]
+gene_sds <- gene_sds[valid_genes]
+if (nrow(heatmap_matrix) == 0 || ncol(heatmap_matrix) == 0) {{
+  stop("No finite, variable expression values remain for the heatmap")
+}}
+heatmap_matrix <- sweep(heatmap_matrix, 1, gene_means, "-")
+heatmap_matrix <- sweep(heatmap_matrix, 1, gene_sds, "/")
+heatmap_matrix <- pmax(-2.5, pmin(2.5, heatmap_matrix))
+
+annotation_col <- data.frame(Label = factor(label_values))
+rownames(annotation_col) <- colnames(heatmap_matrix)
+
+pheatmap(
+  heatmap_matrix,
+  cluster_rows = nrow(heatmap_matrix) > 1,
+  cluster_cols = ncol(heatmap_matrix) > 1,
+  annotation_col = annotation_col,
+  show_rownames = TRUE,
+  show_colnames = FALSE,
+  color = colorRampPalette(c("#2166ac", "white", "#b2182b"))(50),
+  breaks = seq(-2.5, 2.5, length.out = 51),
+  main = sprintf("Selected gene expression (%d gene%s)", nrow(heatmap_matrix), ifelse(nrow(heatmap_matrix) == 1, "", "s"))
+)
+'''
+    return source[:marker_index] + tail
+
+
 def _prepare_r_analysis(
     source_path: Path,
     output_dir: Path,
@@ -413,6 +500,12 @@ def _prepare_r_analysis(
             r"genes_of_interest\s*<-\s*c\([^\n]*\)",
             "genes_of_interest <- " + gene_vector,
             source,
+        )
+    if source_path.name == "Heatmap.R":
+        source = _adapt_selected_gene_heatmap(
+            source,
+            genes,
+            float(params.get("p_value_cutoff", 0.05)),
         )
         source = re.sub(
             r"gene_of_interest\s*<-\s*(?:c\([^\n]*\)|(['\"]).*?\1)",
