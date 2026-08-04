@@ -78,6 +78,8 @@ python3 scripts/import-data.py \
 
 平台为原仓库全部方法建立了运行适配器。提交任务前会同时检查原始矩阵与 Python、R、CUDA 或系统依赖；条件不满足时页面会给出缺项并阻止无效任务。核心数据入库与检索不依赖 NumPy/Pandas。
 
+本地基础环境由 `backend/requirements.txt` 提供。生产容器还会安装 `backend/requirements-ml.txt` 中的 CPU 版 TensorFlow、PyTorch、PyTorch Geometric 与 Hydra，并安装 Rscript；论文仓库内置的 MAUI 源码由运行器直接识别。
+
 “生物分析”使用结构化的研究、版本、组学、基因和 P 值参数。R 工具会生成带参数的官方脚本副本并收集 PDF/图片产物，Python KEGG 工具会输出差异表达表、火山图和富集结果。“基准实验”会读取本地指标表，展示实际完成任务的结果，而不是演示数字。
 
 完整覆盖清单见 [docs/coverage-audit.md](docs/coverage-audit.md)。

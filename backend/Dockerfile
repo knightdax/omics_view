@@ -6,10 +6,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /workspace
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git \
+    && apt-get install -y --no-install-recommends git r-base \
     && rm -rf /var/lib/apt/lists/*
 COPY backend/requirements.txt /tmp/requirements.txt
-RUN pip install -r /tmp/requirements.txt
+COPY backend/requirements-ml.txt /tmp/requirements-ml.txt
+RUN pip install -r /tmp/requirements.txt \
+    && pip install -r /tmp/requirements-ml.txt
 COPY backend /workspace/backend
 
 EXPOSE 8000

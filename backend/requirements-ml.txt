@@ -1,0 +1,7 @@
+# Optional CPU-only deep-learning stack used by the benchmark adapters.
+hydra-core>=1.3,<2
+omegaconf>=2.3,<3
+keras>=3,<4
+tensorflow-cpu>=2.16,<3
+torch>=2,<3
+torch-geometric>=2,<3

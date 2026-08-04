@@ -80,10 +80,17 @@ ANALYSIS_PYTHON_MODULES = [
     "numpy", "pandas", "scipy", "statsmodels", "gseapy", "matplotlib",
 ]
 
+MAUI_PACKAGE_ROOT = (
+    BENCHMARK_ROOT
+    / "Baseline_and_Metric/Classification/Baselines/Python/MAUI/maui"
+)
+
 
 def _requirement_available(requirement: str) -> bool:
     if requirement == "Rscript":
         return shutil.which("Rscript") is not None
+    if requirement == "maui":
+        return (MAUI_PACKAGE_ROOT / "__init__.py").exists()
     return importlib.util.find_spec(requirement) is not None
 
 
@@ -112,7 +119,10 @@ def runtime_capabilities() -> Dict[str, object]:
         "python": shutil.which("python3") is not None,
         "rscript": shutil.which("Rscript") is not None,
         "git": shutil.which("git") is not None,
-        "docker": shutil.which("docker") is not None,
+        "docker": (
+            shutil.which("docker") is not None
+            or os.getenv("MLOMICS_HOST_DOCKER", "").lower() in {"1", "true", "yes"}
+        ),
         "dependencies": {
             requirement: _requirement_available(requirement)
             for requirement in tracked

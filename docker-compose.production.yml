@@ -9,6 +9,7 @@ services:
       MLOMICS_DATABASE: /workspace/data/mlomics.sqlite3
       MLOMICS_BENCHMARK_ROOT: /workspace/runtime/Cancer-Multi-Omics-Benchmark
       MLOMICS_CORS_ORIGINS: http://43.166.2.29
+      MLOMICS_HOST_DOCKER: "true"
     volumes:
       - mlomics_data:/workspace/data
       - mlomics_runtime:/workspace/runtime
