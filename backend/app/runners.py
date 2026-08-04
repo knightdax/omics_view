@@ -420,40 +420,64 @@ def _adapt_selected_gene_heatmap(
     genes: List[str],
     p_value_cutoff: float,
 ) -> str:
-    marker = "# Filter DEGAll for genes with"
+    marker = "# Gather data into long format" if genes else "# Filter DEGAll for genes with"
     marker_index = source.find(marker)
     if marker_index < 0:
         raise RuntimeError("官方 Heatmap.R 结构已变化，无法应用参数适配")
     gene_vector = "c(" + ", ".join(_r_string(gene) for gene in genes) + ")"
+    if genes:
+        selection = '''feature_names <- rownames(expression_data)
+matched_positions <- match(toupper(requested_genes), toupper(feature_names))
+selected_gene_names <- unique(feature_names[matched_positions[!is.na(matched_positions)]])
+missing_gene_names <- requested_genes[is.na(matched_positions)]
+if (length(missing_gene_names) > 0) {
+  warning(sprintf("Genes not found and skipped: %s", paste(missing_gene_names, collapse = ", ")))
+}
+
+# Only calculate statistics for requested genes; avoid expanding the full matrix.
+selected_gene_statistics <- bind_rows(lapply(selected_gene_names, function(gene) {
+  values <- as.numeric(expression_data[gene, ])
+  group_1 <- values[labels$Label == 1]
+  group_0 <- values[labels$Label == 0]
+  mean_1 <- mean(group_1, na.rm = TRUE)
+  mean_0 <- mean(group_0, na.rm = TRUE)
+  log_fc <- if (is.finite(mean_0) && mean_0 != 0 && mean_1 / mean_0 > 0) log2(mean_1 / mean_0) else NA_real_
+  p_value <- tryCatch(t.test(group_1, group_0)$p.value, error = function(error) NA_real_)
+  data.frame(
+    Gene = gene,
+    mean_expr_1 = mean_1,
+    mean_expr_0 = mean_0,
+    log2FoldChange = log_fc,
+    pValue = p_value,
+    logFC = log_fc,
+    PValue = p_value,
+    Significant = is.finite(p_value) && p_value < analysis_p_value_cutoff
+  )
+}))
+'''
+    else:
+        selection = '''selected_gene_names <- DEGAll %>%
+  filter(pValue < analysis_p_value_cutoff & abs(log2FoldChange) > 0.5) %>%
+  arrange(pValue, desc(abs(log2FoldChange))) %>%
+  slice_head(n = 50) %>%
+  pull(Gene)
+
+selected_gene_statistics <- DEGAll %>%
+  filter(Gene %in% selected_gene_names) %>%
+  mutate(Significant = pValue < analysis_p_value_cutoff) %>%
+  arrange(match(Gene, selected_gene_names))
+'''
     tail = f'''# MLOmics parameter adapter: honor the requested genes and P-value cutoff.
 requested_genes <- {gene_vector}
 analysis_p_value_cutoff <- {p_value_cutoff:.12g}
 
-if (length(requested_genes) > 0) {{
-  feature_names <- rownames(expression_data)
-  matched_positions <- match(toupper(requested_genes), toupper(feature_names))
-  selected_gene_names <- unique(feature_names[matched_positions[!is.na(matched_positions)]])
-  missing_gene_names <- requested_genes[is.na(matched_positions)]
-  if (length(missing_gene_names) > 0) {{
-    warning(sprintf("Genes not found and skipped: %s", paste(missing_gene_names, collapse = ", ")))
-  }}
-}} else {{
-  selected_gene_names <- DEGAll %>%
-    filter(pValue < analysis_p_value_cutoff & abs(log2FoldChange) > 0.5) %>%
-    arrange(pValue, desc(abs(log2FoldChange))) %>%
-    slice_head(n = 50) %>%
-    pull(Gene)
-}}
+{selection}
 
 if (length(selected_gene_names) == 0) {{
   stop("No requested or significant genes are available for this matrix")
 }}
 
 # Preserve the official differential statistics as a reproducible side artifact.
-selected_gene_statistics <- DEGAll %>%
-  filter(Gene %in% selected_gene_names) %>%
-  mutate(Significant = pValue < analysis_p_value_cutoff) %>%
-  arrange(match(Gene, selected_gene_names))
 write.csv(
   selected_gene_statistics,
   file.path(Sys.getenv("MLOMICS_OUTPUT_DIR"), "selected_gene_statistics.csv"),
@@ -484,7 +508,8 @@ if (nrow(heatmap_matrix) == 0 || ncol(heatmap_matrix) == 0) {{
 }}
 heatmap_matrix <- sweep(heatmap_matrix, 1, gene_means, "-")
 heatmap_matrix <- sweep(heatmap_matrix, 1, gene_sds, "/")
-heatmap_matrix <- pmax(-2.5, pmin(2.5, heatmap_matrix))
+heatmap_matrix[heatmap_matrix < -2.5] <- -2.5
+heatmap_matrix[heatmap_matrix > 2.5] <- 2.5
 
 annotation_col <- data.frame(Label = factor(label_values))
 rownames(annotation_col) <- colnames(heatmap_matrix)
