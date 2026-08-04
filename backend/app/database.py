@@ -124,6 +124,23 @@ def initialize_database() -> None:
         connection.commit()
 
 
+def mark_interrupted_jobs() -> None:
+    """Close jobs whose worker threads could not survive a service restart."""
+    now = utc_now()
+    with _write_lock, connect() as connection:
+        connection.execute(
+            """
+            UPDATE jobs
+            SET status = 'failed',
+                message = '服务重启，任务已中断，请重新提交',
+                finished_at = ?
+            WHERE status IN ('queued', 'running')
+            """,
+            (now,),
+        )
+        connection.commit()
+
+
 def create_job(kind: str, params: Dict[str, Any]) -> Dict[str, Any]:
     job_id = uuid.uuid4().hex
     now = utc_now()
@@ -193,7 +210,12 @@ def list_jobs(limit: int = 50) -> List[Dict[str, Any]]:
 def matrix_status() -> List[Dict[str, Any]]:
     with connect() as connection:
         rows = connection.execute(
-            "SELECT dataset, version, modality, sample_count, feature_count, imported_at, raw_path FROM matrices ORDER BY dataset, version, modality"
+            """
+            SELECT dataset, version, modality, sample_count, feature_count, imported_at, raw_path
+            FROM matrices
+            WHERE feature_count > 0
+            ORDER BY dataset, version, modality
+            """
         ).fetchall()
     return [dict(row) for row in rows]
 

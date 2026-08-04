@@ -122,7 +122,6 @@ def ingest_matrix(dataset: str, version: str, modality: str, progress: Optional[
         feature_count = 0
         batch = []
         with connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
             connection.execute(
                 """
                 INSERT INTO matrices(id, dataset, version, modality, source_url, raw_path, sample_ids_json, sample_count, feature_count, imported_at)
@@ -138,6 +137,7 @@ def ingest_matrix(dataset: str, version: str, modality: str, progress: Optional[
                 ),
             )
             connection.execute("DELETE FROM feature_values WHERE matrix_id = ?", (matrix_id,))
+            connection.commit()
             for row in reader:
                 if not row:
                     continue
@@ -156,6 +156,7 @@ def ingest_matrix(dataset: str, version: str, modality: str, progress: Optional[
                         """,
                         batch,
                     )
+                    connection.commit()
                     batch.clear()
                     if progress:
                         fraction = min(1.0, handle.buffer.tell() / max(1, csv_path.stat().st_size))
@@ -225,7 +226,10 @@ def query_features(dataset: str, version: str, modalities: List[str], features: 
     with connect() as connection:
         for modality in modalities:
             matrix_id = f"{dataset}|{version}|{modality}"
-            matrix = connection.execute("SELECT * FROM matrices WHERE id = ?", (matrix_id,)).fetchone()
+            matrix = connection.execute(
+                "SELECT * FROM matrices WHERE id = ? AND feature_count > 0",
+                (matrix_id,),
+            ).fetchone()
             if not matrix:
                 raise LookupError(f"矩阵尚未入库：{dataset} / {version} / {modality}")
             rows = []

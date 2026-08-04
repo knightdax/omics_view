@@ -18,6 +18,7 @@ from .database import (
     initialize_database,
     list_benchmark_results,
     list_jobs,
+    mark_interrupted_jobs,
     matrix_status,
     update_job,
     utc_now,
@@ -32,6 +33,8 @@ from .runners import (
 )
 from .settings import BENCHMARK_ROOT, DATABASE_PATH, LOGS_ROOT, RESULTS_ROOT, ensure_directories
 from .storage import ingest_matrix, query_features, search_features
+
+_ingest_queue_lock = threading.Lock()
 
 app = FastAPI(
     title="MLOmics Local Workbench API",
@@ -102,6 +105,7 @@ class AnalysisRequest(BaseModel):
 def startup() -> None:
     ensure_directories()
     initialize_database()
+    mark_interrupted_jobs()
 
 
 @app.get("/api/health")
@@ -139,15 +143,16 @@ def ingest(request: IngestRequest) -> Dict[str, object]:
         update_job(job["id"], status="running", progress=0.01, message="准备下载并入库", started_at=utc_now())
         results = []
         try:
-            count = max(1, len(request.modalities))
-            for index, modality in enumerate(request.modalities):
-                base = index / count
-                span = 1 / count
+            with _ingest_queue_lock:
+                count = max(1, len(request.modalities))
+                for index, modality in enumerate(request.modalities):
+                    base = index / count
+                    span = 1 / count
 
-                def progress(value: float, message: str) -> None:
-                    update_job(job["id"], progress=min(0.99, base + value * span), message=f"{modality}：{message}")
+                    def progress(value: float, message: str) -> None:
+                        update_job(job["id"], progress=min(0.99, base + value * span), message=f"{modality}：{message}")
 
-                results.append(ingest_matrix(request.dataset, request.version, modality, progress))
+                    results.append(ingest_matrix(request.dataset, request.version, modality, progress))
             update_job(
                 job["id"], status="completed", progress=1.0, message="数据已写入本地数据库",
                 result_json=json.dumps({"matrices": results}, ensure_ascii=False), finished_at=utc_now(),
@@ -189,37 +194,39 @@ def ingest_batch(request: BatchIngestRequest) -> Dict[str, object]:
 
     def run() -> None:
         update_job(job["id"], status="running", progress=0.01, message=f"准备处理 {len(specs)} 个矩阵", started_at=utc_now())
-        existing = {
-            (str(row["dataset"]), str(row["version"]), str(row["modality"]))
-            for row in matrix_status()
-        }
         imported = []
         skipped = []
         failures = []
         total = max(1, len(specs))
-        for index, (dataset, version, modality) in enumerate(specs):
-            key = (dataset, version, modality)
-            if request.skip_existing and key in existing:
-                skipped.append({"dataset": dataset, "version": version, "modality": modality})
-                update_job(job["id"], progress=(index + 1) / total, message=f"跳过已入库矩阵 {dataset} / {version} / {modality}")
-                continue
+        with _ingest_queue_lock:
+            existing = {
+                (str(row["dataset"]), str(row["version"]), str(row["modality"]))
+                for row in matrix_status()
+            }
+            for index, (dataset, version, modality) in enumerate(specs):
+                key = (dataset, version, modality)
+                if request.skip_existing and key in existing:
+                    skipped.append({"dataset": dataset, "version": version, "modality": modality})
+                    update_job(job["id"], progress=(index + 1) / total, message=f"跳过已入库矩阵 {dataset} / {version} / {modality}")
+                    continue
 
-            def progress(value: float, message: str) -> None:
-                update_job(
-                    job["id"],
-                    progress=min(0.99, (index + value) / total),
-                    message=f"{dataset} / {version} / {modality}：{message}",
-                )
+                def progress(value: float, message: str) -> None:
+                    update_job(
+                        job["id"],
+                        progress=min(0.99, (index + value) / total),
+                        message=f"{dataset} / {version} / {modality}：{message}",
+                    )
 
-            try:
-                imported.append(ingest_matrix(dataset, version, modality, progress))
-            except Exception as error:
-                failures.append({
-                    "dataset": dataset,
-                    "version": version,
-                    "modality": modality,
-                    "error": str(error),
-                })
+                try:
+                    imported.append(ingest_matrix(dataset, version, modality, progress))
+                    existing.add(key)
+                except Exception as error:
+                    failures.append({
+                        "dataset": dataset,
+                        "version": version,
+                        "modality": modality,
+                        "error": str(error),
+                    })
         status = "failed" if failures and not imported and not skipped else "completed"
         message = f"批量入库完成：新增 {len(imported)}，跳过 {len(skipped)}，失败 {len(failures)}"
         update_job(

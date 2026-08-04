@@ -74,6 +74,29 @@ class StorageTest(unittest.TestCase):
             self.assertEqual(result["matrices"][0]["rows"][1]["values"], [0.5, None])
             self.assertEqual(result["annotations"]["type"], "labels")
 
+    def test_large_ingest_can_publish_progress_without_self_locking(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database.DATABASE_PATH = root / "mlomics.sqlite3"
+            storage.RAW_DATA_ROOT = root / "raw" / "Main_Dataset"
+            folder = storage.RAW_DATA_ROOT / "Classification_datasets/GS-BRCA/Top"
+            folder.mkdir(parents=True)
+            rows = [",TCGA.A.01,TCGA.B.01"]
+            rows.extend(f"GENE{index},{index}.0,{index + 1}.0" for index in range(300))
+            (folder / "BRCA_mRNA_top.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+            (folder / "BRCA_label_num.csv").write_text("Label\n0\n1\n", encoding="utf-8")
+
+            database.initialize_database()
+            job = database.create_job("ingest", {"dataset": "GS-BRCA"})
+
+            def progress(value: float, message: str) -> None:
+                database.update_job(job["id"], progress=value, message=message)
+
+            imported = storage.ingest_matrix("GS-BRCA", "Top", "mRNA", progress)
+            self.assertEqual(imported["feature_count"], 300)
+            self.assertEqual(database.matrix_status()[0]["feature_count"], 300)
+            self.assertGreater(database.get_job(job["id"])["progress"], 0.48)
+
 
 if __name__ == "__main__":
     unittest.main()
