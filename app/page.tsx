@@ -103,6 +103,8 @@ type Readiness = {
   missing_files?: string[];
   required_modalities?: string[];
   engine?: string;
+  missing_features?: string[];
+  feature_versions?: Record<string, string[]>;
 };
 type QueryRow = {
   feature: string;
@@ -1858,7 +1860,7 @@ function AnalysisCenter({
 }) {
   const [tool, setTool] = useState("heatmap");
   const [dataset, setDataset] = useState("GS-BRCA");
-  const [version, setVersion] = useState("Top");
+  const [version, setVersion] = useState("Original");
   const [modality, setModality] = useState("mRNA");
   const [genesText, setGenesText] = useState("TP53");
   const [pValue, setPValue] = useState(0.05);
@@ -1886,6 +1888,12 @@ function AnalysisCenter({
       dataset: effectiveDataset,
       version: effectiveVersion,
       modality,
+      genes: genesText
+        .split(/[\s,，]+/)
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .slice(0, 50)
+        .join(","),
     });
     void api<Readiness>("/api/analysis/readiness?" + query)
       .then(setReadiness)
@@ -1896,7 +1904,7 @@ function AnalysisCenter({
           missing_dependencies: [],
         }),
       );
-  }, [selected, effectiveDataset, effectiveVersion, modality]);
+  }, [selected, effectiveDataset, effectiveVersion, modality, genesText]);
 
   const run = async () => {
     if (!readiness?.ready) {
@@ -1977,12 +1985,12 @@ function AnalysisCenter({
               </select>
             </label>
             <label>
-              <span>P 值阈值</span>
+              <span>P 值阈值 <small>自动筛选 DEG 时使用</small></span>
               <input type="number" min="0.0001" max="1" step="0.01" value={pValue} onChange={(event) => setPValue(Number(event.target.value))} />
             </label>
           </div>
           <label>
-            <span>关注基因 <small>逗号或空格分隔，最多 50 个</small></span>
+            <span>关注基因 <small>须存在于当前矩阵；留空则自动选择 Top 50 DEG</small></span>
             <textarea
               value={genesText}
               onChange={(event) => setGenesText(event.target.value)}

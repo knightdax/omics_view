@@ -15,7 +15,7 @@ from typing import Dict, List
 from .catalog import ANALYSIS_TOOLS, METHODS, dataset_or_error
 from .database import create_job, save_benchmark_metrics, update_job, utc_now
 from .settings import BENCHMARK_ROOT, GITHUB_REPOSITORY, LOGS_ROOT, RAW_DATA_ROOT, RESULTS_ROOT
-from .storage import annotation_relative_path, matrix_relative_path
+from .storage import annotation_relative_path, matrix_relative_path, search_features
 
 
 CLASSIFICATION_SCRIPTS = {
@@ -201,6 +201,37 @@ def analysis_readiness(tool_id: str, params: Dict[str, object]) -> Dict[str, obj
     if annotation_path is None or not annotation_path.exists():
         issues.append("所选数据集的标签或生存注释尚未入库")
 
+    missing_features: List[str] = []
+    feature_versions: Dict[str, List[str]] = {}
+    requested_features = [
+        feature.strip()
+        for feature in params.get("genes", [])
+        if isinstance(feature, str) and feature.strip()
+    ]
+    if tool_id == "heatmap" and requested_features and matrix_path.exists():
+        for feature in requested_features:
+            candidates = search_features(dataset, version, modality, feature, 100)
+            if not any(candidate.casefold() == feature.casefold() for candidate in candidates):
+                missing_features.append(feature)
+        for feature in missing_features:
+            available_versions = []
+            for candidate_version in info["versions"]:
+                candidates = search_features(dataset, str(candidate_version), modality, feature, 100)
+                if any(candidate.casefold() == feature.casefold() for candidate in candidates):
+                    available_versions.append(str(candidate_version))
+            feature_versions[feature] = available_versions
+        if missing_features:
+            details = []
+            for feature in missing_features:
+                versions = feature_versions[feature]
+                details.append(
+                    f"{feature}（可用版本：{'、'.join(versions)}）"
+                    if versions else f"{feature}（其他已入库版本也未找到）"
+                )
+            issues.append(
+                f"{dataset} / {version} / {modality} 不包含所选基因：" + "；".join(details)
+            )
+
     missing_dependencies: List[str] = []
     if manifest["engine"] == "r":
         if not _requirement_available("Rscript"):
@@ -224,6 +255,8 @@ def analysis_readiness(tool_id: str, params: Dict[str, object]) -> Dict[str, obj
         "matrix_path": str(matrix_path),
         "annotation_path": str(annotation_path) if annotation_path else None,
         "engine": manifest["engine"],
+        "missing_features": missing_features,
+        "feature_versions": feature_versions,
     }
 
 
@@ -397,8 +430,10 @@ requested_genes <- {gene_vector}
 analysis_p_value_cutoff <- {p_value_cutoff:.12g}
 
 if (length(requested_genes) > 0) {{
-  selected_gene_names <- intersect(requested_genes, rownames(expression_data))
-  missing_gene_names <- setdiff(requested_genes, selected_gene_names)
+  feature_names <- rownames(expression_data)
+  matched_positions <- match(toupper(requested_genes), toupper(feature_names))
+  selected_gene_names <- unique(feature_names[matched_positions[!is.na(matched_positions)]])
+  missing_gene_names <- requested_genes[is.na(matched_positions)]
   if (length(missing_gene_names) > 0) {{
     warning(sprintf("Genes not found and skipped: %s", paste(missing_gene_names, collapse = ", ")))
   }}

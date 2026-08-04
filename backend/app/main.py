@@ -314,12 +314,14 @@ def analysis_ready(
     dataset: str,
     version: str = "Top",
     modality: str = "mRNA",
+    genes: str = "",
 ) -> Dict[str, object]:
     try:
         return analysis_readiness(tool_id, {
             "dataset": dataset,
             "version": version,
             "modality": modality,
+            "genes": [gene.strip() for gene in genes.split(",") if gene.strip()][:50],
         })
     except (KeyError, ValueError) as error:
         raise HTTPException(400, str(error)) from error
