@@ -13,6 +13,20 @@ COPY backend/requirements-ml.txt /tmp/requirements-ml.txt
 RUN pip install -r /tmp/requirements.txt
 RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2,<3" \
     && pip install -r /tmp/requirements-ml.txt
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        r-bioc-annotationdbi \
+        r-bioc-org.hs.eg.db \
+        r-cran-cowplot \
+        r-cran-dplyr \
+        r-cran-ggplot2 \
+        r-cran-ggrepel \
+        r-cran-gridextra \
+        r-cran-pheatmap \
+        r-cran-png \
+        r-cran-survminer \
+        r-cran-tidyr \
+    && rm -rf /var/lib/apt/lists/*
 COPY backend /workspace/backend
 
 EXPOSE 8000
