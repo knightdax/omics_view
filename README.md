@@ -40,6 +40,14 @@ npm install
 docker compose up --build
 ```
 
+部署到 Linux 服务器（前后端同机、SQLite 和原始数据使用 Docker 数据卷持久化）：
+
+```bash
+docker compose -f docker-compose.production.yml up -d --build
+```
+
+生产部署通过同源 `/api` 访问后端；如把前端单独部署到其他域名，请设置后端环境变量 `MLOMICS_CORS_ORIGINS` 为该前端域名。
+
 打开：
 
 - 工作台：<http://127.0.0.1:3000>

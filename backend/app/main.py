@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -37,12 +38,20 @@ app = FastAPI(
     version="1.0.0",
     description="Local database, job runner, and analysis API for Cancer-Multi-Omics-Benchmark.",
 )
+
+
+def configured_cors_origins() -> List[str]:
+    default_origins = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001"
+    return [
+        origin.strip().rstrip("/")
+        for origin in os.getenv("MLOMICS_CORS_ORIGINS", default_origins).split(",")
+        if origin.strip()
+    ]
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000", "http://127.0.0.1:3000",
-        "http://localhost:3001", "http://127.0.0.1:3001",
-    ],
+    allow_origins=configured_cors_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

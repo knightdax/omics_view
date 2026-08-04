@@ -1,0 +1,38 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      MLOMICS_DATA_ROOT: /workspace/data
+      MLOMICS_RUNTIME_ROOT: /workspace/runtime
+      MLOMICS_DATABASE: /workspace/data/mlomics.sqlite3
+      MLOMICS_BENCHMARK_ROOT: /workspace/runtime/Cancer-Multi-Omics-Benchmark
+      MLOMICS_CORS_ORIGINS: http://43.166.2.29
+    volumes:
+      - mlomics_data:/workspace/data
+      - mlomics_runtime:/workspace/runtime
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_MLOMICS_API: ""
+    restart: unless-stopped
+
+  proxy:
+    image: nginx:1.27-alpine
+    depends_on:
+      - backend
+      - frontend
+    ports:
+      - "80:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    restart: unless-stopped
+
+volumes:
+  mlomics_data:
+  mlomics_runtime:
