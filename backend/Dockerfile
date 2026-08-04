@@ -10,8 +10,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY backend/requirements.txt /tmp/requirements.txt
 COPY backend/requirements-ml.txt /tmp/requirements-ml.txt
-RUN pip install -r /tmp/requirements.txt \
-    && pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2,<3" \
+RUN pip install -r /tmp/requirements.txt
+RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2,<3" \
     && pip install -r /tmp/requirements-ml.txt
 COPY backend /workspace/backend
 
