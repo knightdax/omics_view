@@ -17,10 +17,10 @@
 
 | 任务 | 原仓库方法 | 平台适配 |
 |---|---|---|
-| 分类 | XGBoost、SVM、RF、LR、DeepCC、DCAP、MAUI、XOmiVAE、CustOmics | 全部映射到官方 `scripts/Classification` 运行脚本 |
+| 分类 | XGBoost、SVM、RF、LR、DeepCC、DCAP、MAUI、XOmiVAE、CustOmics | 经典方法通过稳定适配器调用官方数据加载器，深度方法映射到官方脚本 |
 | 聚类 | SNF、NEMO、CIMLR、iClusterBayes、moCluster、SubtypeGAN、MCluster-VAEs | 全部映射到官方 `scripts/Clustering` 运行脚本 |
 | 填补 | Mean、KNN、MICE、SVD、Spectral、GAIN、GRAPE | 全部映射到官方 `scripts/Imputation` 运行脚本 |
-| 分类指标 | PREC、NMI、ARI | 结果中心统一展示 |
+| 分类指标 | PREC、RE、F1、NMI、ARI | 结果中心统一展示；经典方法额外保留 ACC 与逐样本预测 |
 | 聚类指标 | SIL、LPS | 结果中心统一展示 |
 | 填补指标 | MAE、RMSE | 结果中心统一展示 |
 

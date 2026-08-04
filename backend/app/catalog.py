@@ -81,7 +81,7 @@ METHODS = {
 }
 
 METRICS = {
-    "classification": ["PREC", "NMI", "ARI"],
+    "classification": ["PREC", "RE", "F1", "NMI", "ARI"],
     "clustering": ["SIL", "LPS"],
     "imputation": ["MAE", "RMSE"],
 }

@@ -84,6 +84,8 @@ MAUI_PACKAGE_ROOT = (
     BENCHMARK_ROOT
     / "Baseline_and_Metric/Classification/Baselines/Python/MAUI/maui"
 )
+CLASSIFICATION_WORKER = Path(__file__).with_name("classification_worker.py")
+CLASSICAL_CLASSIFICATION_METHODS = {"XGBoost", "SVM", "RF", "LR"}
 
 
 def _requirement_available(requirement: str) -> bool:
@@ -146,6 +148,13 @@ def benchmark_readiness(params: Dict[str, object]) -> Dict[str, object]:
     issues: List[str] = []
     if not BENCHMARK_ROOT.exists():
         issues.append("官方基准仓库尚未初始化")
+    missing_entrypoints = [
+        str(path)
+        for path in _benchmark_entrypoints(task, method)
+        if not path.is_file()
+    ]
+    if missing_entrypoints:
+        issues.append("运行入口不存在：" + "、".join(missing_entrypoints))
     missing_dependencies = [
         _requirement_label(requirement)
         for requirement in METHOD_REQUIREMENTS[task][method]
@@ -168,6 +177,7 @@ def benchmark_readiness(params: Dict[str, object]) -> Dict[str, object]:
         "issues": issues,
         "missing_dependencies": missing_dependencies,
         "missing_files": missing_files,
+        "missing_entrypoints": missing_entrypoints,
         "required_modalities": required_modalities,
     }
 
@@ -293,7 +303,21 @@ def _validate_method(task: str, method: str) -> None:
         raise ValueError(f"Unsupported {task} method: {method}")
 
 
-def build_benchmark_command(params: Dict[str, object]) -> List[str]:
+def _benchmark_entrypoints(task: str, method: str) -> List[Path]:
+    if task == "classification":
+        if method in CLASSICAL_CLASSIFICATION_METHODS:
+            return [CLASSIFICATION_WORKER, BENCHMARK_ROOT / "utils/data_loader.py"]
+        return [BENCHMARK_ROOT / "scripts/Classification" / CLASSIFICATION_SCRIPTS[method]]
+    if task == "clustering":
+        return [BENCHMARK_ROOT / "scripts/Clustering" / CLUSTERING_SCRIPTS[method]]
+    if method in {"GAIN", "GRAPE"}:
+        return [BENCHMARK_ROOT / "scripts/run_imputation.sh"]
+    return [BENCHMARK_ROOT / "scripts/Imputation" / IMPUTATION_SCRIPTS[method]]
+
+
+def build_benchmark_command(
+    params: Dict[str, object], output_dir: Path | None = None
+) -> List[str]:
     task = str(params["task"])
     dataset = str(params["dataset"])
     version = str(params.get("version", "Top"))
@@ -302,15 +326,21 @@ def build_benchmark_command(params: Dict[str, object]) -> List[str]:
     info = dataset_or_error(dataset)
     if info["task"] != task:
         raise ValueError(f"{dataset} is a {info['task']} dataset, not {task}")
-    output = RESULTS_ROOT / task
+    output = output_dir or RESULTS_ROOT / task
     output.mkdir(parents=True, exist_ok=True)
 
     if task == "classification":
         data_path = RAW_DATA_ROOT / "Classification_datasets"
-        if method in {"XGBoost", "SVM", "RF", "LR"}:
+        if method in CLASSICAL_CLASSIFICATION_METHODS:
             return [
-                "bash", str(BENCHMARK_ROOT / "scripts/Classification/Classifiers.sh"),
-                dataset, version, str(data_path), str(output), method,
+                sys.executable,
+                str(CLASSIFICATION_WORKER),
+                "--benchmark-root", str(BENCHMARK_ROOT),
+                "--data-root", str(RAW_DATA_ROOT),
+                "--output-dir", str(output),
+                "--dataset", dataset,
+                "--version", version,
+                "--method", method,
             ]
         script = CLASSIFICATION_SCRIPTS[method]
         command = ["bash", str(BENCHMARK_ROOT / "scripts/Classification" / script), dataset, version, str(data_path), str(output)]
@@ -342,34 +372,53 @@ def build_benchmark_command(params: Dict[str, object]) -> List[str]:
     ]
 
 
-def _collect_metrics(job_id: str, params: Dict[str, object], since: float) -> Dict[str, float]:
+def _collect_metrics(
+    job_id: str,
+    params: Dict[str, object],
+    output_dir: Path,
+    since: float,
+) -> Dict[str, float]:
     task = str(params["task"])
     candidates = [
-        path for path in (RESULTS_ROOT / task).rglob("*.csv")
+        path for path in output_dir.rglob("*.csv")
         if path.stat().st_mtime >= since - 1
     ]
     if not candidates:
         return {}
-    newest = max(candidates, key=lambda path: path.stat().st_mtime)
     aliases = {
-        "prec": "PREC", "precision": "PREC", "nmi": "NMI", "ari": "ARI",
+        "acc": "ACC", "accuracy": "ACC", "prec": "PREC", "precision": "PREC",
+        "re": "RE", "recall": "RE", "f1": "F1", "f1macro": "F1",
+        "nmi": "NMI", "ari": "ARI",
         "sil": "SIL", "silhouette": "SIL", "lps": "LPS", "mae": "MAE", "rmse": "RMSE",
     }
     metrics: Dict[str, float] = {}
-    with newest.open("r", encoding="utf-8-sig", newline="") as handle:
-        for row in csv.DictReader(handle):
-            for key, raw in row.items():
-                normalized = key.strip().casefold().replace("_", "")
-                metric = aliases.get(normalized)
-                if not metric:
-                    continue
-                try:
-                    metrics[metric] = float(raw)
-                except (TypeError, ValueError):
-                    continue
-            if metrics:
-                break
-    save_benchmark_metrics(job_id, task, str(params["dataset"]), str(params["method"]), metrics, str(newest))
+    metric_source: Path | None = None
+    for candidate in sorted(candidates, key=lambda path: path.stat().st_mtime, reverse=True):
+        with candidate.open("r", encoding="utf-8-sig", newline="") as handle:
+            for row in csv.DictReader(handle):
+                for key, raw in row.items():
+                    normalized = re.sub(r"[^a-z0-9]", "", key.strip().casefold())
+                    metric = aliases.get(normalized)
+                    if not metric:
+                        continue
+                    try:
+                        metrics[metric] = float(raw)
+                    except (TypeError, ValueError):
+                        continue
+                if metrics:
+                    metric_source = candidate
+                    break
+        if metrics:
+            break
+    if metric_source:
+        save_benchmark_metrics(
+            job_id,
+            task,
+            str(params["dataset"]),
+            str(params["method"]),
+            metrics,
+            str(metric_source),
+        )
     return metrics
 
 
@@ -377,8 +426,10 @@ def launch_benchmark(params: Dict[str, object]) -> Dict[str, object]:
     readiness = benchmark_readiness(params)
     if not readiness["ready"]:
         raise RuntimeError("；".join(str(issue) for issue in readiness["issues"]))
-    command = build_benchmark_command(params)
     job = create_job("benchmark", params)
+    output_dir = RESULTS_ROOT / str(params["task"]) / job["id"]
+    output_dir.mkdir(parents=True, exist_ok=True)
+    command = build_benchmark_command(params, output_dir)
 
     def run() -> None:
         import time
@@ -398,10 +449,22 @@ def launch_benchmark(params: Dict[str, object]) -> Dict[str, object]:
                 )
             if process.returncode:
                 raise RuntimeError(f"任务退出码 {process.returncode}，请查看运行日志")
-            metrics = _collect_metrics(job["id"], params, started_epoch)
+            metrics = _collect_metrics(job["id"], params, output_dir, started_epoch)
+            if not metrics:
+                raise RuntimeError("模型进程已结束，但没有生成可识别的论文评估指标")
+            artifacts = [
+                str(path.relative_to(output_dir))
+                for path in output_dir.rglob("*")
+                if path.is_file()
+            ]
             update_job(
                 job["id"], status="completed", progress=1.0, message="基准任务完成",
-                result_json=json.dumps({"command_adapter": Path(command[1]).name, "results_root": str(RESULTS_ROOT), "metrics": metrics}, ensure_ascii=False),
+                result_json=json.dumps({
+                    "command_adapter": Path(command[1]).name,
+                    "output_dir": str(output_dir),
+                    "artifacts": artifacts,
+                    "metrics": metrics,
+                }, ensure_ascii=False),
                 finished_at=utc_now(),
             )
         except Exception as error:
