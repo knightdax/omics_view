@@ -91,6 +91,11 @@ type BenchmarkResult = {
   source: string;
   created_at: string;
 };
+type Artifact = {
+  name: string;
+  url: string;
+  bytes: number;
+};
 type Readiness = {
   ready: boolean;
   issues: string[];
@@ -173,6 +178,12 @@ function formatDate(value?: string | null) {
   return value
     ? new Date(value).toLocaleString("zh-CN", { hour12: false })
     : "—";
+}
+
+function formatBytes(value: number) {
+  if (value < 1024) return value + " B";
+  if (value < 1024 * 1024) return (value / 1024).toFixed(1) + " KB";
+  return (value / (1024 * 1024)).toFixed(1) + " MB";
 }
 
 function valueColor(value: number | null) {
@@ -2313,6 +2324,54 @@ function JobsCenter({
   jobs: Job[];
   refreshJobs: () => Promise<void>;
 }) {
+  const [artifactJob, setArtifactJob] = useState<Job | null>(null);
+  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [selectedArtifact, setSelectedArtifact] = useState<Artifact | null>(null);
+  const [artifactLoading, setArtifactLoading] = useState(false);
+  const [artifactError, setArtifactError] = useState("");
+
+  const closeArtifacts = useCallback(() => {
+    setArtifactJob(null);
+    setArtifacts([]);
+    setSelectedArtifact(null);
+    setArtifactError("");
+  }, []);
+
+  useEffect(() => {
+    if (!artifactJob) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeArtifacts();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [artifactJob, closeArtifacts]);
+
+  const openArtifacts = async (job: Job) => {
+    setArtifactJob(job);
+    setArtifactLoading(true);
+    setArtifactError("");
+    setArtifacts([]);
+    setSelectedArtifact(null);
+    try {
+      const payload = await api<{ artifacts: Artifact[] }>("/api/jobs/" + job.id + "/artifacts");
+      const ordered = [...payload.artifacts].sort((left, right) => {
+        const leftPdf = left.name.toLowerCase().endsWith(".pdf") ? 0 : 1;
+        const rightPdf = right.name.toLowerCase().endsWith(".pdf") ? 0 : 1;
+        return leftPdf - rightPdf || left.name.localeCompare(right.name);
+      });
+      setArtifacts(ordered);
+      setSelectedArtifact(ordered[0] ?? null);
+    } catch (error) {
+      setArtifactError(error instanceof Error ? error.message : "产物加载失败");
+    } finally {
+      setArtifactLoading(false);
+    }
+  };
+
+  const selectedUrl = selectedArtifact ? apiUrl(selectedArtifact.url) : "";
+  const selectedName = selectedArtifact?.name.toLowerCase() ?? "";
+  const canPreview = selectedName.endsWith(".pdf") || selectedName.endsWith(".png") || selectedName.endsWith(".jpg") || selectedName.endsWith(".jpeg") || selectedName.endsWith(".svg");
+
   return (
     <div className="portal-page">
       <PageTitle
@@ -2339,7 +2398,7 @@ function JobsCenter({
                     <td className="job-message">{job.message}</td>
                     <td>{formatDate(job.created_at)}</td>
                     <td>{job.log_path ? <a href={apiUrl("/api/jobs/" + job.id + "/log")} target="_blank" rel="noreferrer">日志 ↗</a> : "—"}</td>
-                    <td>{job.result?.output_dir ? <a href={apiUrl("/api/jobs/" + job.id + "/artifacts")} target="_blank" rel="noreferrer">产物 ↗</a> : "—"}</td>
+                    <td>{job.result?.output_dir ? <button className="artifact-trigger" onClick={() => void openArtifacts(job)}>查看产物</button> : "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -2349,6 +2408,60 @@ function JobsCenter({
           <EmptyState title="还没有后台任务" detail="数据入库、模型运行和分析都会记录在这里。" />
         )}
       </section>
+      {artifactJob && (
+        <div className="artifact-modal-backdrop" role="presentation" onMouseDown={closeArtifacts}>
+          <section className="artifact-modal" role="dialog" aria-modal="true" aria-labelledby="artifact-modal-title" onMouseDown={(event) => event.stopPropagation()}>
+            <header className="artifact-modal-header">
+              <div>
+                <span>ANALYSIS OUTPUT</span>
+                <h2 id="artifact-modal-title">{artifactJob.dataset ?? "任务"} · {artifactJob.method ?? artifactJob.kind}</h2>
+                <small>任务 {artifactJob.id.slice(0, 12)} · {artifacts.length} 个文件</small>
+              </div>
+              <button className="artifact-close" aria-label="关闭产物窗口" onClick={closeArtifacts}>×</button>
+            </header>
+            {artifactLoading ? (
+              <div className="artifact-modal-state"><span className="artifact-spinner" />正在读取产物…</div>
+            ) : artifactError ? (
+              <div className="artifact-modal-state error">{artifactError}</div>
+            ) : artifacts.length ? (
+              <div className="artifact-browser">
+                <aside className="artifact-list">
+                  <div className="artifact-list-title"><strong>生成文件</strong><small>{formatBytes(artifacts.reduce((total, item) => total + item.bytes, 0))}</small></div>
+                  {artifacts.map((artifact) => (
+                    <button key={artifact.name} className={selectedArtifact?.name === artifact.name ? "selected" : ""} onClick={() => setSelectedArtifact(artifact)}>
+                      <span className={"artifact-kind " + artifact.name.split(".").pop()?.toLowerCase()}>{artifact.name.split(".").pop()?.toUpperCase() ?? "FILE"}</span>
+                      <span><strong>{artifact.name}</strong><small>{formatBytes(artifact.bytes)}</small></span>
+                    </button>
+                  ))}
+                </aside>
+                <main className="artifact-preview">
+                  {selectedArtifact && (
+                    <div className="artifact-preview-toolbar">
+                      <span><strong>{selectedArtifact.name}</strong><small>{formatBytes(selectedArtifact.bytes)}</small></span>
+                      <div>
+                        <a className="secondary" href={selectedUrl} target="_blank" rel="noreferrer">新窗口打开</a>
+                        <a className="primary" href={selectedUrl + "?download=true"}>下载</a>
+                      </div>
+                    </div>
+                  )}
+                  {selectedArtifact && canPreview ? (
+                    selectedName.endsWith(".pdf") ? (
+                      <iframe title={selectedArtifact.name} src={selectedUrl + "#view=FitH"} />
+                    ) : (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={selectedUrl} alt={selectedArtifact.name} />
+                    )
+                  ) : selectedArtifact ? (
+                    <div className="artifact-no-preview"><span>{selectedArtifact.name.split(".").pop()?.toUpperCase()}</span><strong>此文件不支持站内预览</strong><p>可以在新窗口查看，或下载到本地用于复现分析。</p></div>
+                  ) : null}
+                </main>
+              </div>
+            ) : (
+              <div className="artifact-modal-state">该任务没有生成文件。</div>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

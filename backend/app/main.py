@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 import os
 import threading
 from pathlib import Path
@@ -442,7 +443,7 @@ def job_artifacts(job_id: str) -> Dict[str, object]:
 
 
 @app.get("/api/jobs/{job_id}/artifacts/{artifact_path:path}")
-def job_artifact(job_id: str, artifact_path: str) -> FileResponse:
+def job_artifact(job_id: str, artifact_path: str, download: bool = False) -> FileResponse:
     result = get_job(job_id)
     output_dir_value = (result or {}).get("result") or {}
     output_dir = Path(str(output_dir_value.get("output_dir", ""))).resolve()
@@ -454,4 +455,10 @@ def job_artifact(job_id: str, artifact_path: str) -> FileResponse:
         raise HTTPException(404, "Artifact not found")
     if not path.is_file():
         raise HTTPException(404, "Artifact not found")
-    return FileResponse(path, filename=path.name)
+    media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    return FileResponse(
+        path,
+        media_type=media_type,
+        filename=path.name,
+        content_disposition_type="attachment" if download else "inline",
+    )
