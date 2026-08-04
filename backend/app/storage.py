@@ -1,0 +1,288 @@
+from __future__ import annotations
+
+import csv
+import json
+import math
+import os
+import sqlite3
+import urllib.request
+import zlib
+from array import array
+from pathlib import Path
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
+from urllib.parse import quote
+
+from .catalog import DATASET_BY_ID, OMICS, dataset_or_error
+from .database import connect, utc_now
+from .settings import HF_BASE, RAW_DATA_ROOT
+
+Progress = Callable[[float, str], None]
+
+
+def matrix_relative_path(dataset: str, version: str, modality: str) -> str:
+    info = dataset_or_error(dataset)
+    task = info["task"]
+    if task == "classification":
+        if dataset == "Pan-cancer":
+            return f"Classification_datasets/Pan-cancer/Original/Pan-cancer_{modality}.csv"
+        cancer = dataset.removeprefix("GS-")
+        suffix = "_top" if version == "Top" else "_aligned" if version == "Aligned" else ""
+        return f"Classification_datasets/{dataset}/{version}/{cancer}_{modality}{suffix}.csv"
+    if task == "clustering":
+        suffix = "_top" if version == "Top" else "_aligned" if version == "Aligned" else ""
+        return f"Clustering_datasets/{dataset}/{version}/{dataset}_{modality}{suffix}.csv"
+    cancer = dataset.removeprefix("Imp-")
+    return f"Imputation_datasets/{dataset}/Top/{cancer}_{modality}.csv"
+
+
+def annotation_relative_path(dataset: str, version: str) -> Optional[Tuple[str, str]]:
+    info = dataset_or_error(dataset)
+    task = info["task"]
+    if task == "classification":
+        if dataset == "Pan-cancer":
+            return "labels", "Classification_datasets/Pan-cancer/Original/Pan-cancer_label_num.csv"
+        cancer = dataset.removeprefix("GS-")
+        return "labels", f"Classification_datasets/{dataset}/{version}/{cancer}_label_num.csv"
+    if task == "clustering":
+        return "survival", f"Clustering_datasets/{dataset}/{version}/survival_{dataset}.csv"
+    return None
+
+
+def source_url(relative_path: str) -> str:
+    encoded = "/".join(quote(part) for part in ("Main_Dataset/" + relative_path).split("/"))
+    return f"{HF_BASE}/{encoded}?download=true"
+
+
+def _download(relative_path: str, progress: Optional[Progress] = None) -> Tuple[Path, str]:
+    destination = RAW_DATA_ROOT / relative_path
+    url = source_url(relative_path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists() and destination.stat().st_size > 0:
+        return destination, url
+
+    partial = destination.with_suffix(destination.suffix + ".part")
+    request = urllib.request.Request(url, headers={"User-Agent": "MLOmics-Local-Workbench/1.0"})
+    with urllib.request.urlopen(request, timeout=120) as response, partial.open("wb") as output:
+        total = int(response.headers.get("content-length") or 0)
+        downloaded = 0
+        while True:
+            chunk = response.read(1024 * 1024)
+            if not chunk:
+                break
+            output.write(chunk)
+            downloaded += len(chunk)
+            if progress and total:
+                progress(min(0.45, downloaded / total * 0.45), f"下载 {downloaded / 1024 / 1024:.1f} / {total / 1024 / 1024:.1f} MB")
+    os.replace(partial, destination)
+    return destination, url
+
+
+def _pack_values(values: Iterable[str]) -> Tuple[bytes, int, int, Optional[float], Optional[float], Optional[float]]:
+    numbers = array("d")
+    valid: List[float] = []
+    missing = 0
+    for raw in values:
+        try:
+            value = float(raw)
+            if not math.isfinite(value):
+                raise ValueError
+            valid.append(value)
+            numbers.append(value)
+        except (TypeError, ValueError):
+            numbers.append(float("nan"))
+            missing += 1
+    payload = zlib.compress(numbers.tobytes(), level=6)
+    if not valid:
+        return payload, 0, missing, None, None, None
+    return payload, len(valid), missing, min(valid), max(valid), sum(valid) / len(valid)
+
+
+def unpack_values(blob: bytes) -> List[Optional[float]]:
+    values = array("d")
+    values.frombytes(zlib.decompress(blob))
+    return [value if math.isfinite(value) else None for value in values]
+
+
+def ingest_matrix(dataset: str, version: str, modality: str, progress: Optional[Progress] = None) -> Dict[str, object]:
+    info = dataset_or_error(dataset)
+    if version not in info["versions"]:
+        raise ValueError(f"{dataset} does not provide version {version}")
+    if modality not in OMICS:
+        raise ValueError(f"Unknown modality: {modality}")
+    relative_path = matrix_relative_path(dataset, version, modality)
+    csv_path, url = _download(relative_path, progress)
+    matrix_id = f"{dataset}|{version}|{modality}"
+
+    if progress:
+        progress(0.48, "解析 CSV 表头")
+    with csv_path.open("r", newline="", encoding="utf-8-sig") as handle:
+        reader = csv.reader(handle)
+        header = next(reader)
+        sample_ids = header[1:]
+        feature_count = 0
+        batch = []
+        with connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                """
+                INSERT INTO matrices(id, dataset, version, modality, source_url, raw_path, sample_ids_json, sample_count, feature_count, imported_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    source_url=excluded.source_url, raw_path=excluded.raw_path,
+                    sample_ids_json=excluded.sample_ids_json, sample_count=excluded.sample_count,
+                    feature_count=0, imported_at=excluded.imported_at
+                """,
+                (
+                    matrix_id, dataset, version, modality, url, str(csv_path),
+                    json.dumps(sample_ids), len(sample_ids), utc_now(),
+                ),
+            )
+            connection.execute("DELETE FROM feature_values WHERE matrix_id = ?", (matrix_id,))
+            for row in reader:
+                if not row:
+                    continue
+                feature = row[0].strip()
+                if not feature:
+                    continue
+                packed, valid, missing, minimum, maximum, mean = _pack_values(row[1:])
+                batch.append((matrix_id, feature, packed, valid, missing, minimum, maximum, mean))
+                feature_count += 1
+                if len(batch) >= 250:
+                    connection.executemany(
+                        """
+                        INSERT OR REPLACE INTO feature_values
+                        (matrix_id, feature, values_blob, valid_count, missing_count, min_value, max_value, mean_value)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        batch,
+                    )
+                    batch.clear()
+                    if progress:
+                        fraction = min(1.0, handle.buffer.tell() / max(1, csv_path.stat().st_size))
+                        progress(0.48 + fraction * 0.46, f"已入库 {feature_count:,} 个特征")
+            if batch:
+                connection.executemany(
+                    """
+                    INSERT OR REPLACE INTO feature_values
+                    (matrix_id, feature, values_blob, valid_count, missing_count, min_value, max_value, mean_value)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    batch,
+                )
+            connection.execute(
+                """
+                INSERT INTO matrices(id, dataset, version, modality, source_url, raw_path, sample_ids_json, sample_count, feature_count, imported_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    source_url=excluded.source_url, raw_path=excluded.raw_path,
+                    sample_ids_json=excluded.sample_ids_json, sample_count=excluded.sample_count,
+                    feature_count=excluded.feature_count, imported_at=excluded.imported_at
+                """,
+                (
+                    matrix_id, dataset, version, modality, url, str(csv_path),
+                    json.dumps(sample_ids), len(sample_ids), feature_count, utc_now(),
+                ),
+            )
+            connection.commit()
+
+    ingest_annotations(dataset, version)
+    if progress:
+        progress(1.0, "数据库索引已就绪")
+    return {
+        "dataset": dataset,
+        "version": version,
+        "modality": modality,
+        "sample_count": len(sample_ids),
+        "feature_count": feature_count,
+        "source_url": url,
+        "raw_path": str(csv_path),
+    }
+
+
+def ingest_annotations(dataset: str, version: str) -> None:
+    annotation = annotation_relative_path(dataset, version)
+    if not annotation:
+        return
+    annotation_type, relative_path = annotation
+    csv_path, url = _download(relative_path)
+    with csv_path.open("r", newline="", encoding="utf-8-sig") as handle:
+        rows = list(csv.DictReader(handle))
+    with connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO annotations(dataset, version, annotation_type, source_url, payload_json, imported_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(dataset, version, annotation_type) DO UPDATE SET
+                source_url=excluded.source_url, payload_json=excluded.payload_json, imported_at=excluded.imported_at
+            """,
+            (dataset, version, annotation_type, url, json.dumps(rows, ensure_ascii=False), utc_now()),
+        )
+        connection.commit()
+
+
+def query_features(dataset: str, version: str, modalities: List[str], features: List[str]) -> Dict[str, object]:
+    matrices = []
+    with connect() as connection:
+        for modality in modalities:
+            matrix_id = f"{dataset}|{version}|{modality}"
+            matrix = connection.execute("SELECT * FROM matrices WHERE id = ?", (matrix_id,)).fetchone()
+            if not matrix:
+                raise LookupError(f"矩阵尚未入库：{dataset} / {version} / {modality}")
+            rows = []
+            missing = []
+            for feature in features:
+                row = connection.execute(
+                    "SELECT * FROM feature_values WHERE matrix_id = ? AND feature = ? COLLATE NOCASE",
+                    (matrix_id, feature),
+                ).fetchone()
+                if not row:
+                    missing.append(feature)
+                    continue
+                rows.append(
+                    {
+                        "feature": row["feature"],
+                        "values": unpack_values(row["values_blob"]),
+                        "stats": {
+                            "valid": row["valid_count"], "missing": row["missing_count"],
+                            "min": row["min_value"], "max": row["max_value"], "mean": row["mean_value"],
+                        },
+                    }
+                )
+            matrices.append(
+                {
+                    "modality": modality,
+                    "sampleIds": json.loads(matrix["sample_ids_json"]),
+                    "rows": rows,
+                    "missing": missing,
+                    "sourceUrl": matrix["source_url"],
+                    "rawPath": matrix["raw_path"],
+                    "importedAt": matrix["imported_at"],
+                }
+            )
+        annotation = connection.execute(
+            "SELECT * FROM annotations WHERE dataset = ? AND version = ?",
+            (dataset, version),
+        ).fetchone()
+    annotation_payload = None
+    if annotation:
+        annotation_payload = {
+            "type": annotation["annotation_type"],
+            "records": json.loads(annotation["payload_json"]),
+            "sourceUrl": annotation["source_url"],
+        }
+    return {"dataset": dataset, "version": version, "matrices": matrices, "annotations": annotation_payload}
+
+
+def search_features(dataset: str, version: str, modality: str, query: str, limit: int = 20) -> List[str]:
+    matrix_id = f"{dataset}|{version}|{modality}"
+    with connect() as connection:
+        rows = connection.execute(
+            """
+            SELECT feature FROM feature_values
+            WHERE matrix_id = ? AND feature LIKE ? COLLATE NOCASE
+            ORDER BY CASE WHEN feature = ? COLLATE NOCASE THEN 0 ELSE 1 END, feature
+            LIMIT ?
+            """,
+            (matrix_id, f"{query}%", query, limit),
+        ).fetchall()
+    return [row["feature"] for row in rows]

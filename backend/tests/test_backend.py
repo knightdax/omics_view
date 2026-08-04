@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from backend.app import database, runners, storage
+from backend.app.catalog import ANALYSIS_TOOLS, DATASETS, METHODS
+
+
+class CatalogTest(unittest.TestCase):
+    def test_complete_repository_inventory(self) -> None:
+        self.assertEqual(len(DATASETS), 20)
+        self.assertEqual(sum(len(methods) for methods in METHODS.values()), 23)
+        self.assertEqual(len(ANALYSIS_TOOLS), 15)
+        self.assertIn("Pan-cancer", {item["id"] for item in DATASETS})
+        self.assertIn("Imp-BRCA", {item["id"] for item in DATASETS})
+        self.assertTrue(all(item.get("task") and item.get("engine") for item in ANALYSIS_TOOLS))
+        self.assertEqual(
+            sum(len(methods) for methods in runners.METHOD_REQUIREMENTS.values()),
+            23,
+        )
+
+    def test_r_analysis_adapter_replaces_structured_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "analysis.R"
+            source.write_text(
+                "cancer_type <- 'GBM'\n"
+                "genes_of_interest <- c('OLD1', 'OLD2')\n"
+                "path <- 'Classification_datasets/GS-%s/Top/%s_mRNA_top.csv'\n",
+                encoding="utf-8",
+            )
+            wrapper = runners._prepare_r_analysis(
+                source,
+                root,
+                {
+                    "dataset": "GS-BRCA",
+                    "version": "Aligned",
+                    "modality": "miRNA",
+                    "genes": ["TP53", "PIK3CA"],
+                },
+            )
+            patched = (root / "official_analysis_patched.R").read_text(encoding="utf-8")
+            self.assertIn('cancer_type <- "BRCA"', patched)
+            self.assertIn('genes_of_interest <- c("TP53", "PIK3CA")', patched)
+            self.assertIn("/Aligned/", patched)
+            self.assertIn("_miRNA_aligned.csv", patched)
+            self.assertTrue(wrapper.exists())
+
+
+class StorageTest(unittest.TestCase):
+    def test_ingest_search_and_query_use_sqlite(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database.DATABASE_PATH = root / "mlomics.sqlite3"
+            storage.RAW_DATA_ROOT = root / "raw" / "Main_Dataset"
+            folder = storage.RAW_DATA_ROOT / "Classification_datasets/GS-BRCA/Top"
+            folder.mkdir(parents=True)
+            (folder / "BRCA_mRNA_top.csv").write_text(
+                ",TCGA.A.01,TCGA.B.01\nGENE1,1.25,-2.5\nPIK3CA,0.5,NA\n",
+                encoding="utf-8",
+            )
+            (folder / "BRCA_label_num.csv").write_text("Label\n0\n1\n", encoding="utf-8")
+
+            database.initialize_database()
+            imported = storage.ingest_matrix("GS-BRCA", "Top", "mRNA")
+            self.assertEqual(imported["feature_count"], 2)
+            self.assertEqual(imported["sample_count"], 2)
+            self.assertEqual(storage.search_features("GS-BRCA", "Top", "mRNA", "PIK"), ["PIK3CA"])
+
+            result = storage.query_features("GS-BRCA", "Top", ["mRNA"], ["GENE1", "PIK3CA"])
+            self.assertEqual(result["matrices"][0]["rows"][0]["values"], [1.25, -2.5])
+            self.assertEqual(result["matrices"][0]["rows"][1]["values"], [0.5, None])
+            self.assertEqual(result["annotations"]["type"], "labels")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,441 @@
+from __future__ import annotations
+
+import json
+import threading
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from .catalog import ANALYSIS_TOOLS, DATASETS, METHODS, METRICS, OMICS, VERSIONS
+from .database import (
+    create_job,
+    get_job,
+    initialize_database,
+    list_benchmark_results,
+    list_jobs,
+    matrix_status,
+    update_job,
+    utc_now,
+)
+from .runners import (
+    analysis_readiness,
+    benchmark_readiness,
+    bootstrap_repository,
+    launch_analysis,
+    launch_benchmark,
+    runtime_capabilities,
+)
+from .settings import BENCHMARK_ROOT, DATABASE_PATH, LOGS_ROOT, RESULTS_ROOT, ensure_directories
+from .storage import ingest_matrix, query_features, search_features
+
+app = FastAPI(
+    title="MLOmics Local Workbench API",
+    version="1.0.0",
+    description="Local database, job runner, and analysis API for Cancer-Multi-Omics-Benchmark.",
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000", "http://127.0.0.1:3000",
+        "http://localhost:3001", "http://127.0.0.1:3001",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class IngestRequest(BaseModel):
+    dataset: str
+    version: str = "Top"
+    modalities: List[str] = Field(default_factory=lambda: ["mRNA"])
+
+
+class BatchIngestRequest(BaseModel):
+    datasets: List[str]
+    versions: Optional[List[str]] = None
+    modalities: List[str] = Field(default_factory=lambda: list(OMICS))
+    skip_existing: bool = True
+
+
+class QueryRequest(BaseModel):
+    dataset: str
+    version: str = "Top"
+    modalities: List[str] = Field(default_factory=lambda: ["mRNA"])
+    features: List[str]
+
+
+class BenchmarkRequest(BaseModel):
+    task: str
+    dataset: str
+    version: str = "Top"
+    method: str
+    modality: str = "mRNA"
+    missing_rate: float = 0.3
+    k: int = 3
+    epochs: int = 10
+
+
+class AnalysisRequest(BaseModel):
+    tool_id: str
+    dataset: str = "GS-BRCA"
+    version: str = "Top"
+    modality: str = "mRNA"
+    genes: List[str] = Field(default_factory=lambda: ["TP53"])
+    p_value_cutoff: float = Field(0.05, gt=0, le=1)
+
+
+@app.on_event("startup")
+def startup() -> None:
+    ensure_directories()
+    initialize_database()
+
+
+@app.get("/api/health")
+def health() -> Dict[str, object]:
+    return {
+        "status": "ok",
+        "service": "mlomics-local-backend",
+        "database": str(DATABASE_PATH),
+        "runtime": runtime_capabilities(),
+    }
+
+
+@app.get("/api/catalog")
+def catalog() -> Dict[str, object]:
+    return {
+        "datasets": DATASETS,
+        "omics": OMICS,
+        "versions": VERSIONS,
+        "methods": METHODS,
+        "metrics": METRICS,
+        "analysis_tools": ANALYSIS_TOOLS,
+        "matrices": matrix_status(),
+        "runtime": runtime_capabilities(),
+    }
+
+
+@app.post("/api/data/ingest")
+def ingest(request: IngestRequest) -> Dict[str, object]:
+    invalid = [modality for modality in request.modalities if modality not in OMICS]
+    if invalid:
+        raise HTTPException(400, f"Unknown modalities: {', '.join(invalid)}")
+    job = create_job("ingest", request.dict())
+
+    def run() -> None:
+        update_job(job["id"], status="running", progress=0.01, message="准备下载并入库", started_at=utc_now())
+        results = []
+        try:
+            count = max(1, len(request.modalities))
+            for index, modality in enumerate(request.modalities):
+                base = index / count
+                span = 1 / count
+
+                def progress(value: float, message: str) -> None:
+                    update_job(job["id"], progress=min(0.99, base + value * span), message=f"{modality}：{message}")
+
+                results.append(ingest_matrix(request.dataset, request.version, modality, progress))
+            update_job(
+                job["id"], status="completed", progress=1.0, message="数据已写入本地数据库",
+                result_json=json.dumps({"matrices": results}, ensure_ascii=False), finished_at=utc_now(),
+            )
+        except Exception as error:
+            update_job(job["id"], status="failed", message=str(error), finished_at=utc_now())
+
+    threading.Thread(target=run, daemon=True).start()
+    return job
+
+
+@app.post("/api/data/ingest/batch")
+def ingest_batch(request: BatchIngestRequest) -> Dict[str, object]:
+    dataset_map = {str(item["id"]): item for item in DATASETS}
+    unknown = [dataset for dataset in request.datasets if dataset not in dataset_map]
+    invalid_modalities = [modality for modality in request.modalities if modality not in OMICS]
+    if unknown:
+        raise HTTPException(400, f"Unknown datasets: {', '.join(unknown)}")
+    if invalid_modalities:
+        raise HTTPException(400, f"Unknown modalities: {', '.join(invalid_modalities)}")
+    if not request.datasets or not request.modalities:
+        raise HTTPException(400, "datasets and modalities cannot be empty")
+
+    specs = []
+    for dataset in request.datasets:
+        supported_versions = list(dataset_map[dataset]["versions"])
+        versions = request.versions or supported_versions
+        for version in versions:
+            if version not in supported_versions:
+                continue
+            for modality in request.modalities:
+                specs.append((dataset, version, modality))
+    if len(specs) > 192:
+        raise HTTPException(400, "batch contains too many matrices")
+
+    params = request.dict()
+    params.update({"task": "ingest", "matrix_count": len(specs)})
+    job = create_job("ingest_batch", params)
+
+    def run() -> None:
+        update_job(job["id"], status="running", progress=0.01, message=f"准备处理 {len(specs)} 个矩阵", started_at=utc_now())
+        existing = {
+            (str(row["dataset"]), str(row["version"]), str(row["modality"]))
+            for row in matrix_status()
+        }
+        imported = []
+        skipped = []
+        failures = []
+        total = max(1, len(specs))
+        for index, (dataset, version, modality) in enumerate(specs):
+            key = (dataset, version, modality)
+            if request.skip_existing and key in existing:
+                skipped.append({"dataset": dataset, "version": version, "modality": modality})
+                update_job(job["id"], progress=(index + 1) / total, message=f"跳过已入库矩阵 {dataset} / {version} / {modality}")
+                continue
+
+            def progress(value: float, message: str) -> None:
+                update_job(
+                    job["id"],
+                    progress=min(0.99, (index + value) / total),
+                    message=f"{dataset} / {version} / {modality}：{message}",
+                )
+
+            try:
+                imported.append(ingest_matrix(dataset, version, modality, progress))
+            except Exception as error:
+                failures.append({
+                    "dataset": dataset,
+                    "version": version,
+                    "modality": modality,
+                    "error": str(error),
+                })
+        status = "failed" if failures and not imported and not skipped else "completed"
+        message = f"批量入库完成：新增 {len(imported)}，跳过 {len(skipped)}，失败 {len(failures)}"
+        update_job(
+            job["id"],
+            status=status,
+            progress=1.0,
+            message=message,
+            result_json=json.dumps({"imported": imported, "skipped": skipped, "failures": failures}, ensure_ascii=False),
+            finished_at=utc_now(),
+        )
+
+    threading.Thread(target=run, daemon=True).start()
+    return job
+
+
+@app.get("/api/features/search")
+def feature_search(
+    dataset: str,
+    version: str = "Top",
+    modality: str = "mRNA",
+    q: str = Query("", min_length=0, max_length=100),
+    limit: int = Query(20, ge=1, le=100),
+) -> Dict[str, object]:
+    return {"features": search_features(dataset, version, modality, q, limit)}
+
+
+@app.post("/api/query")
+def query(request: QueryRequest) -> Dict[str, object]:
+    if not request.features or len(request.features) > 20:
+        raise HTTPException(400, "features must contain 1 to 20 names")
+    try:
+        return query_features(request.dataset, request.version, request.modalities, request.features)
+    except LookupError as error:
+        raise HTTPException(409, str(error)) from error
+    except (KeyError, ValueError) as error:
+        raise HTTPException(400, str(error)) from error
+
+
+@app.post("/api/benchmarks/run")
+def run_benchmark(request: BenchmarkRequest) -> Dict[str, object]:
+    try:
+        return launch_benchmark(request.dict())
+    except (KeyError, ValueError) as error:
+        raise HTTPException(400, str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@app.get("/api/benchmarks/readiness")
+def benchmark_ready(
+    task: str,
+    dataset: str,
+    method: str,
+    version: str = "Top",
+    modality: str = "mRNA",
+) -> Dict[str, object]:
+    try:
+        return benchmark_readiness({
+            "task": task,
+            "dataset": dataset,
+            "version": version,
+            "method": method,
+            "modality": modality,
+        })
+    except (KeyError, ValueError) as error:
+        raise HTTPException(400, str(error)) from error
+
+
+@app.post("/api/analysis/run")
+def run_analysis(request: AnalysisRequest) -> Dict[str, object]:
+    try:
+        params = request.dict()
+        params.pop("tool_id", None)
+        return launch_analysis(request.tool_id, params)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@app.get("/api/analysis/readiness")
+def analysis_ready(
+    tool_id: str,
+    dataset: str,
+    version: str = "Top",
+    modality: str = "mRNA",
+) -> Dict[str, object]:
+    try:
+        return analysis_readiness(tool_id, {
+            "dataset": dataset,
+            "version": version,
+            "modality": modality,
+        })
+    except (KeyError, ValueError) as error:
+        raise HTTPException(400, str(error)) from error
+
+
+@app.post("/api/system/bootstrap")
+def bootstrap() -> Dict[str, object]:
+    return bootstrap_repository()
+
+
+@app.get("/api/knowledge/search")
+def knowledge_search(
+    source: str = Query("STRING", pattern="^(STRING|KEGG|clinical)$"),
+    q: str = Query(..., min_length=1, max_length=100),
+    limit: int = Query(50, ge=1, le=200),
+) -> Dict[str, object]:
+    import csv
+
+    files = {
+        "STRING": BENCHMARK_ROOT / "Auxiliary_Resource/Knowledge_bases/STRING_mapping.csv",
+        "KEGG": BENCHMARK_ROOT / "Auxiliary_Resource/Knowledge_bases/KEGG_mapping.csv",
+        "clinical": BENCHMARK_ROOT / "Auxiliary_Resource/Clinical_annotation/Clinical_Rec.csv",
+    }
+    path = files[source]
+    if not path.exists():
+        raise HTTPException(409, "官方基准仓库尚未初始化，知识库暂不可用")
+    term = q.casefold()
+    matches = []
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle):
+            if term in " ".join(str(value) for value in row.values()).casefold():
+                matches.append(row)
+                if len(matches) >= limit:
+                    break
+    return {"source": source, "query": q, "rows": matches, "path": str(path)}
+
+
+@app.get("/api/leaderboards")
+def leaderboards() -> Dict[str, object]:
+    readme = BENCHMARK_ROOT / "README.md"
+    if not readme.exists():
+        return {"classification": None, "imputation": None, "message": "初始化官方基准仓库后读取论文排行榜"}
+
+    lines = readme.read_text(encoding="utf-8").splitlines()
+
+    def table_after(marker: str) -> Optional[Dict[str, object]]:
+        start = next((index for index, line in enumerate(lines) if marker in line), -1)
+        if start < 0:
+            return None
+        table_start = next((index for index in range(start, len(lines)) if lines[index].startswith("| Method") or lines[index].startswith("| Data")), -1)
+        if table_start < 0:
+            return None
+        table_lines = []
+        for line in lines[table_start:]:
+            if not line.startswith("|"):
+                break
+            table_lines.append(line)
+        if len(table_lines) < 3:
+            return None
+        parse = lambda line: [cell.strip() for cell in line.strip("|").split("|")]
+        return {"columns": parse(table_lines[0]), "rows": [parse(line) for line in table_lines[2:]]}
+
+    return {
+        "classification": table_after("Classification results"),
+        "imputation": table_after("Imputation results"),
+        "source": "Cancer-Multi-Omics-Benchmark/README.md",
+    }
+
+
+@app.get("/api/jobs")
+def jobs(limit: int = Query(50, ge=1, le=200)) -> Dict[str, object]:
+    return {"jobs": list_jobs(limit)}
+
+
+@app.get("/api/results")
+def results(limit: int = Query(500, ge=1, le=2000)) -> Dict[str, object]:
+    return {"results": list_benchmark_results(limit)}
+
+
+@app.get("/api/jobs/{job_id}")
+def job(job_id: str) -> Dict[str, object]:
+    result = get_job(job_id)
+    if not result:
+        raise HTTPException(404, "Job not found")
+    return result
+
+
+@app.get("/api/jobs/{job_id}/log")
+def job_log(job_id: str) -> FileResponse:
+    result = get_job(job_id)
+    if not result or not result.get("log_path"):
+        raise HTTPException(404, "Job log not found")
+    path = Path(str(result["log_path"]))
+    if not path.exists() or path.parent.resolve() != LOGS_ROOT.resolve():
+        raise HTTPException(404, "Job log not found")
+    return FileResponse(path, media_type="text/plain", filename=f"{job_id}.log")
+
+
+@app.get("/api/jobs/{job_id}/artifacts")
+def job_artifacts(job_id: str) -> Dict[str, object]:
+    result = get_job(job_id)
+    output_dir_value = (result or {}).get("result") or {}
+    output_dir = Path(str(output_dir_value.get("output_dir", "")))
+    try:
+        resolved = output_dir.resolve()
+        resolved.relative_to(RESULTS_ROOT.resolve())
+    except (ValueError, OSError):
+        raise HTTPException(404, "Job artifacts not found")
+    if not resolved.is_dir():
+        raise HTTPException(404, "Job artifacts not found")
+    artifacts = [
+        {
+            "name": str(path.relative_to(resolved)),
+            "url": f"/api/jobs/{job_id}/artifacts/{path.relative_to(resolved)}",
+            "bytes": path.stat().st_size,
+        }
+        for path in resolved.rglob("*")
+        if path.is_file()
+    ]
+    return {"job_id": job_id, "artifacts": artifacts}
+
+
+@app.get("/api/jobs/{job_id}/artifacts/{artifact_path:path}")
+def job_artifact(job_id: str, artifact_path: str) -> FileResponse:
+    result = get_job(job_id)
+    output_dir_value = (result or {}).get("result") or {}
+    output_dir = Path(str(output_dir_value.get("output_dir", ""))).resolve()
+    path = (output_dir / artifact_path).resolve()
+    try:
+        output_dir.relative_to(RESULTS_ROOT.resolve())
+        path.relative_to(output_dir)
+    except ValueError:
+        raise HTTPException(404, "Artifact not found")
+    if not path.is_file():
+        raise HTTPException(404, "Artifact not found")
+    return FileResponse(path, filename=path.name)

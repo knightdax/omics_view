@@ -7,8 +7,8 @@ export async function generateMetadata(): Promise<Metadata> {
   const protocol = requestHeaders.get("x-forwarded-proto") ?? "https";
   const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "localhost:3000";
   const origin = `${protocol}://${host}`;
-  const title = "MLOmics Data Explorer｜真实癌症多组学查询平台";
-  const description = "按需检索论文 MLOmics 发布的真实 TCGA mRNA、miRNA、CNV、DNA 甲基化、分类标签与生存数据。";
+  const title = "MLOmics Portal｜癌症多组学研究与基准平台";
+  const description = "参考 cBioPortal 工作流的本地癌症多组学门户：选择研究、查询真实样本、运行分类/聚类/填补基准与下游分析。";
 
   return {
     title,
@@ -17,7 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
       title,
       description,
       type: "website",
-      images: [{ url: `${origin}/og.png`, width: 1536, height: 1024, alt: "MLOmics Explorer 平台预览" }],
+      images: [{ url: `${origin}/og.png`, width: 1536, height: 1024, alt: "MLOmics Portal 癌症多组学研究平台" }],
     },
     twitter: {
       card: "summary_large_image",

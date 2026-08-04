@@ -6,7 +6,6 @@ async function render() {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
   const { default: worker } = await import(workerUrl.href);
-
   return worker.fetch(
     new Request("http://localhost/", { headers: { accept: "text/html" } }),
     { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } },
@@ -14,33 +13,37 @@ async function render() {
   );
 }
 
-test("server-renders the real-data explorer", async () => {
+test("renders the local multi-omics portal", async () => {
   const response = await render();
   assert.equal(response.status, 200);
-  assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
-
   const html = await response.text();
-  assert.match(html, /MLOmics Data Explorer/);
-  assert.match(html, /定义真实数据查询/);
-  assert.match(html, /AIBIC\/MLOmics/);
-  assert.match(html, /论文主队列/);
-  assert.match(html, /BRCA/);
-  assert.match(html, /671/);
-  assert.match(html, /不再生成任何演示数字/);
-  assert.doesNotMatch(html, /体细胞突变|p = 0\.013|演示数据已载入/);
+  assert.match(html, /MLOmics Portal/);
+  assert.match(html, /选择研究进行多组学查询与分析/);
+  assert.match(html, /研究数据/);
+  assert.match(html, /多组学查询/);
+  assert.match(html, /基准实验/);
+  assert.match(html, /生物分析/);
+  assert.match(html, /资源与榜单/);
+  assert.match(html, /数据管理/);
+  assert.match(html, /任务结果/);
+  assert.doesNotMatch(html, /这个版本不再生成任何演示数字|查询会直接读取论文作者发布的 CSV/);
 });
 
-test("query route is wired to the official MLOmics source", async () => {
-  const [route, catalog] = await Promise.all([
-    readFile(new URL("../app/api/query/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../lib/mlomics.ts", import.meta.url), "utf8"),
-  ]);
-
-  assert.match(catalog, /huggingface\.co\/datasets\/AIBIC\/MLOmics\/resolve\/main/);
-  assert.match(catalog, /Classification_datasets\/GS-/);
-  assert.match(catalog, /Clustering_datasets/);
-  assert.match(route, /response\.body\.getReader\(\)/);
-  assert.match(route, /reader\.cancel\(\)/);
-  assert.match(route, /revalidate/);
-  assert.doesNotMatch(route, /Math\.random|mock|fixture/i);
+test("frontend targets the local Python API", async () => {
+  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /NEXT_PUBLIC_MLOMICS_API/);
+  assert.match(page, /http:\/\/127\.0\.0\.1:8000/);
+  assert.match(page, /\/api\/data\/ingest/);
+  assert.match(page, /\/api\/data\/ingest\/batch/);
+  assert.match(page, /\/api\/benchmarks\/run/);
+  assert.match(page, /\/api\/benchmarks\/readiness/);
+  assert.match(page, /\/api\/analysis\/run/);
+  assert.match(page, /\/api\/analysis\/readiness/);
+  assert.match(page, /\/api\/results/);
+  assert.match(page, /多组学热图/);
+  assert.match(page, /修改查询/);
+  assert.match(page, /相关性/);
+  assert.match(page, /临床 \/ 标签/);
+  assert.match(page, /downloadResult/);
+  assert.doesNotMatch(page, /Math\.random|mock|demo data/i);
 });

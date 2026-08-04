@@ -1,100 +1,82 @@
-# vinext-starter
+# MLOmics Local Workbench
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+本项目把 [Cancer-Multi-Omics-Benchmark](https://github.com/chenzRG/Cancer-Multi-Omics-Benchmark) 包装成一个只在本机运行的动态平台，覆盖真实数据管理、特征检索、分类、聚类、缺失值填补、生物学分析、知识库、论文排行榜和任务日志。
 
-## Prerequisites
+## 架构
 
-- Node.js `>=22.13.0`
+- 前端：Next.js / React，默认 `http://127.0.0.1:3000`
+- 后端：FastAPI，默认 `http://127.0.0.1:8000`
+- 数据库：SQLite，默认 `data/mlomics.sqlite3`
+- 原始数据：首次从 `AIBIC/MLOmics` 下载到 `data/raw/Main_Dataset`
+- 官方代码：安装到 `runtime/Cancer-Multi-Omics-Benchmark`
 
-## Quick Start
+CSV 只在首次入库和官方模型训练时使用。网页查询读取 SQLite 中按 `(matrix_id, feature)` 建立索引的压缩数值记录。
+
+## 启动
+
+一键部署并启动（首次推荐）：
+
+```bash
+./scripts/deploy-local.sh
+```
+
+该命令会安装前端依赖、创建 Python 虚拟环境、下载或更新论文官方运行器，然后启动本地服务。若处于离线环境或只需查看已有数据，可使用：
+
+```bash
+./scripts/deploy-local.sh --skip-benchmark
+```
+
+主机已有 Node.js 22、Python 3.9+、FastAPI 与 Uvicorn 时：
 
 ```bash
 npm install
-npm run dev
-npm run build
+./scripts/setup-python.sh
+./scripts/start-local.sh
 ```
 
-This starter does not use `wrangler.jsonc`.
+或使用 Docker：
 
-## Included Shape
-
-- edit site code under `app/`
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
-
-## Workspace Auth Headers
-
-Signed-in visitors receive both `oai-authenticated-user-id` and `oai-authenticated-user-email`. Private Sites require every visitor to sign in; public Sites may also have anonymous visitors, for whom neither header is present.
-
-The user ID is stable for the same user on the same Site and different across Sites. Email and name are intended for display or contact purposes.
-
-SIWC-authenticated workspace sites may also receive
-`oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty
-`name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by
-`oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
-
-Treat the full name as optional and fall back to email when it is absent:
-
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const userId = requestHeaders.get("oai-authenticated-user-id");
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
+```bash
+docker compose up --build
 ```
 
-## Optional Dispatch-Owned ChatGPT Sign-In
+打开：
 
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs
-optional or required ChatGPT sign-in:
+- 工作台：<http://127.0.0.1:3000>
+- API 文档：<http://127.0.0.1:8000/docs>
 
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send
-  anonymous visitors through Sign in with ChatGPT.
-- Use `chatGPTSignInPath(returnTo)` and `chatGPTSignOutPath(returnTo)` for
-  browser links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in
-  or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because
-  they depend on per-request identity headers.
+## 安装官方运行器
 
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the
-OAuth cookies, and identity header injection. Do not implement app routes for
-those reserved paths. Routes that do not import and call the helper remain
-anonymous-compatible.
+可以在“数据管理”页面点击初始化，也可以运行：
 
-SIWC establishes identity only; it does not prove workspace membership. Use the
-Sites hosting platform's access policy controls for workspace-wide restrictions,
-or enforce explicit server-side membership or allowlist checks.
+```bash
+./scripts/bootstrap-benchmark.sh
+```
 
-Use SIWC for account pages, user-specific dashboards, saved records, and write
-actions tied to the current ChatGPT user. Leave public content anonymous.
+## 数据入库
 
-## Useful Commands
+在“数据管理”操作，既可以入库当前选择，也可以补齐某个研究的全部版本和组学。命令行方式：
 
-- `npm run dev`: start local development
-- `npm run build`: verify the vinext build output
-- `npm test`: build the starter and verify its rendered loading skeleton
-- `npm run db:generate`: generate Drizzle migrations after schema changes
+```bash
+python3 scripts/import-data.py \
+  --dataset GS-BRCA \
+  --version Top \
+  --omics mRNA miRNA CNV Methy
+```
 
-## Learn More
+支持 20 个论文数据集、4 种组学和各数据集实际提供的 Original / Top / Aligned 版本。
 
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+## 模型与分析依赖
+
+平台为原仓库全部方法建立了运行适配器。提交任务前会同时检查原始矩阵与 Python、R、CUDA 或系统依赖；条件不满足时页面会给出缺项并阻止无效任务。核心数据入库与检索不依赖 NumPy/Pandas。
+
+“生物分析”使用结构化的研究、版本、组学、基因和 P 值参数。R 工具会生成带参数的官方脚本副本并收集 PDF/图片产物，Python KEGG 工具会输出差异表达表、火山图和富集结果。“基准实验”会读取本地指标表，展示实际完成任务的结果，而不是演示数字。
+
+完整覆盖清单见 [docs/coverage-audit.md](docs/coverage-audit.md)。
+
+## 验证
+
+```bash
+npm test
+npm run lint
+```
