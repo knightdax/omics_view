@@ -420,7 +420,7 @@ def _adapt_selected_gene_heatmap(
     genes: List[str],
     p_value_cutoff: float,
 ) -> str:
-    marker = "# Gather data into long format" if genes else "# Filter DEGAll for genes with"
+    marker = "# Add a column for Sample names" if genes else "# Filter DEGAll for genes with"
     marker_index = source.find(marker)
     if marker_index < 0:
         raise RuntimeError("官方 Heatmap.R 结构已变化，无法应用参数适配")

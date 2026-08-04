@@ -55,6 +55,8 @@ class CatalogTest(unittest.TestCase):
             source.write_text(
                 "library(pheatmap)\n"
                 "cancer_type <- 'GBM'\n"
+                "# Add a column for Sample names\n"
+                "labels$Sample <- colnames(expression_data)\n"
                 "# Gather data into long format\n"
                 "expression_long <- expression_data\n"
                 "# Filter DEGAll for genes with pValue < 0.05\n"
