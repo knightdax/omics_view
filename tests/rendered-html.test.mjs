@@ -18,14 +18,12 @@ test("renders the local multi-omics portal", async () => {
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /MLOmics Portal/);
-  assert.match(html, /选择研究进行多组学查询与分析/);
-  assert.match(html, /研究数据/);
-  assert.match(html, /多组学查询/);
-  assert.match(html, /基准实验/);
-  assert.match(html, /生物分析/);
-  assert.match(html, /资源与榜单/);
-  assert.match(html, /数据管理/);
-  assert.match(html, /任务结果/);
+  assert.match(html, /Browse cohorts by cancer type/);
+  assert.match(html, />Studies</);
+  assert.match(html, />Benchmark</);
+  assert.match(html, />Download</);
+  assert.match(html, /COLLECTION STRUCTURE/);
+  assert.match(html, /Run benchmark/);
   assert.doesNotMatch(html, /这个版本不再生成任何演示数字|查询会直接读取论文作者发布的 CSV/);
 });
 
@@ -35,6 +33,8 @@ test("frontend targets the local Python API", async () => {
   assert.match(page, /http:\/\/127\.0\.0\.1:8000/);
   assert.match(page, /\/api\/data\/ingest/);
   assert.match(page, /\/api\/data\/ingest\/batch/);
+  assert.match(page, /\/api\/data\/files/);
+  assert.match(page, /download_url/);
   assert.match(page, /\/api\/benchmarks\/run/);
   assert.match(page, /\/api\/benchmarks\/readiness/);
   assert.match(page, /\/api\/analysis\/run/);
@@ -45,5 +45,6 @@ test("frontend targets the local Python API", async () => {
   assert.match(page, /相关性/);
   assert.match(page, /临床 \/ 标签/);
   assert.match(page, /downloadResult/);
+  assert.match(page, /DownloadCenter/);
   assert.doesNotMatch(page, /Math\.random|mock|demo data/i);
 });

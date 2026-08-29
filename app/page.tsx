@@ -16,6 +16,7 @@ type View =
   | "query"
   | "results"
   | "benchmarks"
+  | "download"
   | "analysis"
   | "resources"
   | "data"
@@ -137,6 +138,21 @@ type QueryResult = {
 };
 type Leaderboard = { columns: string[]; rows: string[][] } | null;
 type FlatRow = QueryRow & { modality: string; sampleIds: string[]; sourceUrl: string };
+type DownloadFile = {
+  id: string;
+  name: string;
+  dataset: string;
+  cancer: string;
+  task: Task;
+  version: string;
+  modality: string;
+  samples: number | null;
+  features: number | null;
+  bytes: number | null;
+  format: "CSV";
+  local: boolean;
+  download_url: string;
+};
 
 const API_BASE = process.env.NEXT_PUBLIC_MLOMICS_API ?? "http://127.0.0.1:8000";
 const modalityColors: Record<string, string> = {
@@ -151,14 +167,19 @@ const taskLabels: Record<Task, string> = {
   imputation: "填补研究",
 };
 const navItems: Array<{ id: View; label: string }> = [
-  { id: "studies", label: "研究数据" },
-  { id: "query", label: "多组学查询" },
-  { id: "benchmarks", label: "基准实验" },
-  { id: "analysis", label: "生物分析" },
-  { id: "resources", label: "资源与榜单" },
-  { id: "data", label: "数据管理" },
-  { id: "jobs", label: "任务结果" },
+  { id: "studies", label: "Studies" },
+  { id: "benchmarks", label: "Benchmark" },
+  { id: "download", label: "Download" },
 ];
+
+function cancerCode(dataset: Dataset) {
+  if (dataset.id === "Pan-cancer") return "Pan-cancer";
+  return dataset.id.replace(/^GS-/, "").replace(/^Imp-/, "");
+}
+
+function methodGroup(method: Method) {
+  return method.family === "deep" || method.family === "graph" ? "deep" : "classical";
+}
 
 function apiUrl(path: string) {
   return API_BASE + path;
@@ -290,17 +311,25 @@ function PortalHeader({
           {navItems.map((item) => (
             <button
               key={item.id}
-              className={view === item.id || (view === "study" && item.id === "studies") || (view === "results" && item.id === "query") ? "active" : ""}
+              className={
+                view === item.id ||
+                (["study", "query", "results", "analysis", "resources"].includes(view) && item.id === "studies")
+                  ? "active"
+                  : ""
+              }
               onClick={() => setView(item.id)}
             >
               {item.label}
-              {item.id === "jobs" && activeJobs > 0 && <b>{activeJobs}</b>}
             </button>
           ))}
         </nav>
-        <a className="api-link" href={API_BASE + "/docs"} target="_blank" rel="noreferrer">
-          API
-        </a>
+        <div className="portal-utilities">
+          <button onClick={() => setView("query")}>Explore</button>
+          <button onClick={() => setView("analysis")}>Analysis</button>
+          <button onClick={() => setView("data")}>Data</button>
+          <button onClick={() => setView("jobs")}>Runs{activeJobs > 0 && <b>{activeJobs}</b>}</button>
+          <a className="api-link" href={API_BASE + "/docs"} target="_blank" rel="noreferrer">API</a>
+        </div>
       </header>
       <div className="service-strip">
         <div>
@@ -330,6 +359,8 @@ function StudyBrowser({
   setSelectedDataset,
   onQuery,
   onExplore,
+  onBenchmark,
+  onDownload,
   onExample,
 }: {
   catalog: Catalog | null;
@@ -337,19 +368,28 @@ function StudyBrowser({
   setSelectedDataset: (dataset: string) => void;
   onQuery: () => void;
   onExplore: () => void;
+  onBenchmark: () => void;
+  onDownload: () => void;
   onExample: () => void;
 }) {
   const [task, setTask] = useState<"all" | Task>("all");
   const [search, setSearch] = useState("");
+  const [selectedCancers, setSelectedCancers] = useState<string[]>([]);
+  const cancers = useMemo(() => {
+    const values = new Set((catalog?.datasets ?? []).map(cancerCode));
+    return Array.from(values).sort((a, b) => a.localeCompare(b));
+  }, [catalog]);
   const datasets = useMemo(
     () =>
       (catalog?.datasets ?? []).filter(
         (dataset) =>
           (task === "all" || dataset.task === task) &&
+          (!selectedCancers.length || selectedCancers.includes(cancerCode(dataset))) &&
           (dataset.id.toLowerCase().includes(search.toLowerCase()) ||
-            dataset.name.toLowerCase().includes(search.toLowerCase())),
+            dataset.name.toLowerCase().includes(search.toLowerCase()) ||
+            cancerCode(dataset).toLowerCase().includes(search.toLowerCase())),
       ),
-    [catalog, task, search],
+    [catalog, task, search, selectedCancers],
   );
   const selected =
     catalog?.datasets.find((dataset) => dataset.id === selectedDataset) ??
@@ -369,19 +409,26 @@ function StudyBrowser({
     imputation:
       catalog?.datasets.filter((item) => item.task === "imputation").length ?? 0,
   };
+  const maxSamples = Math.max(
+    1,
+    ...(catalog?.datasets ?? []).map((item) => item.published_samples ?? 0),
+  );
+  const toggleCancer = (cancer: string) => {
+    setSelectedCancers((current) =>
+      current.includes(cancer)
+        ? current.filter((item) => item !== cancer)
+        : [...current, cancer],
+    );
+  };
 
   return (
     <div className="portal-page">
-      <div className="home-tabs">
-        <button className="active">查询研究</button>
-        <button onClick={onExample}>快速查询</button>
-      </div>
       <section className="study-heading">
         <div>
-          <span className="section-kicker">MLOMICS DATA COLLECTION</span>
-          <h1>选择研究进行多组学查询与分析</h1>
+          <span className="section-kicker">MLOMICS BENCHMARK PORTAL · STUDIES</span>
+          <h1>Browse cohorts by cancer type</h1>
           <p>
-            从论文定义的 20 个癌症多组学研究中选择一个队列。蓝色状态表示数据已经写入本机数据库，可立即查询。
+            以癌种为入口查看论文定义的 20 个 benchmark studies，比较可用组学、特征尺度、标签和队列规模，再进入探索、实验或下载。
           </p>
         </div>
         <div className="study-total">
@@ -397,15 +444,45 @@ function StudyBrowser({
         </div>
       </section>
 
+      <section className="collection-overview" aria-label="MLOmics collection overview">
+        <div className="overview-copy">
+          <span>COLLECTION STRUCTURE</span>
+          <strong>同一套 Study，连接生物探索与深度学习评测</strong>
+          <p>生物用户从癌种进入；DL 用户可带着所选 study 直接跳到 Benchmark。</p>
+        </div>
+        <div className="task-distribution">
+          {(["classification", "clustering", "imputation"] as Task[]).map((item) => (
+            <button key={item} onClick={() => setTask(item)}>
+              <span>{item}</span>
+              <i><b style={{ width: ((counts[item] / 9) * 100) + "%" }} /></i>
+              <strong>{counts[item]}</strong>
+            </button>
+          ))}
+        </div>
+        <div className="cohort-scale">
+          {["Pan-cancer", "GS-BRCA"].map((id) => {
+            const item = catalog?.datasets.find((dataset) => dataset.id === id);
+            const samples = item?.published_samples ?? 0;
+            return (
+              <button key={id} onClick={() => item && setSelectedDataset(item.id)}>
+                <span>{id}</span>
+                <i><b style={{ width: Math.max(6, samples / maxSamples * 100) + "%" }} /></i>
+                <strong>{samples.toLocaleString()}</strong>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       <div className="study-layout">
         <aside className="study-filters">
-          <h2>研究类型</h2>
+          <h2>任务</h2>
           {(
             [
               ["all", "全部研究"],
-              ["classification", "分类任务"],
-              ["clustering", "聚类任务"],
-              ["imputation", "缺失值填补"],
+              ["classification", "Classification"],
+              ["clustering", "Clustering"],
+              ["imputation", "Imputation"],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -417,10 +494,29 @@ function StudyBrowser({
               <b>{counts[id]}</b>
             </button>
           ))}
+          <div className="cancer-filter-heading">
+            <h2>癌种 / 队列</h2>
+            {selectedCancers.length > 0 && (
+              <button onClick={() => setSelectedCancers([])}>清除</button>
+            )}
+          </div>
+          <div className="cancer-filter-list">
+            {cancers.map((cancer) => (
+              <label key={cancer} className={selectedCancers.includes(cancer) ? "selected" : ""}>
+                <input
+                  type="checkbox"
+                  checked={selectedCancers.includes(cancer)}
+                  onChange={() => toggleCancer(cancer)}
+                />
+                <span>{cancer}</span>
+                <b>{catalog?.datasets.filter((item) => cancerCode(item) === cancer).length ?? 0}</b>
+              </label>
+            ))}
+          </div>
           <div className="filter-note">
             <strong>数据来源</strong>
             <span>AIBIC / MLOmics</span>
-            <small>CSV 首次下载后写入 SQLite，查询不再扫描 CSV。</small>
+            <small>同一 Study 可从 Studies 探索，也可在 Benchmark 中复现实验。</small>
           </div>
         </aside>
 
@@ -431,7 +527,7 @@ function StudyBrowser({
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="按研究 ID、癌种或任务搜索…"
+                placeholder="搜索 study、癌种或队列名称…"
                 aria-label="搜索研究"
               />
             </label>
@@ -439,9 +535,10 @@ function StudyBrowser({
           </div>
           <div className="study-table-head">
             <span>研究</span>
+            <span>癌种</span>
             <span>任务</span>
             <span>样本</span>
-            <span>本地数据</span>
+            <span>组学 / 尺度</span>
           </div>
           <div className="study-rows">
             {datasets.map((dataset) => {
@@ -463,19 +560,19 @@ function StudyBrowser({
                       <small>{dataset.name}</small>
                     </span>
                   </span>
+                  <span className="cancer-code">{cancerCode(dataset)}</span>
                   <span>
                     <b className={"task-badge " + taskClass(dataset.task)}>
-                      {taskLabels[dataset.task]}
+                      {dataset.task}
                     </b>
                   </span>
                   <span className="sample-count">
                     {(dataset.published_samples ?? 0).toLocaleString()}
                   </span>
-                  <span className={matrices.length ? "data-ready" : "data-empty"}>
-                    <StatusDot ok={matrices.length > 0} />
-                    {matrices.length
-                      ? matrices.length + " 个矩阵"
-                      : "尚未入库"}
+                  <span className="study-coverage">
+                    <strong>{dataset.omics.length} omics</strong>
+                    <small>{dataset.versions.join(" / ")}</small>
+                    <i className={matrices.length ? "indexed" : ""}>{matrices.length ? matrices.length + " local" : "download"}</i>
                   </span>
                 </button>
               );
@@ -496,6 +593,10 @@ function StudyBrowser({
           <p>{selected?.name}</p>
           <dl>
             <div>
+              <dt>癌种</dt>
+              <dd>{selected ? cancerCode(selected) : "—"}</dd>
+            </div>
+            <div>
               <dt>论文样本</dt>
               <dd>{selected?.published_samples?.toLocaleString() ?? "—"}</dd>
             </div>
@@ -506,6 +607,16 @@ function StudyBrowser({
             <div>
               <dt>数据版本</dt>
               <dd>{selected?.versions.join(" / ")}</dd>
+            </div>
+            <div>
+              <dt>标签 / 临床</dt>
+              <dd>
+                {selected?.task === "classification"
+                  ? "Labels"
+                  : selected?.task === "clustering"
+                    ? "Survival"
+                    : "Missing masks"}
+              </dd>
             </div>
           </dl>
           <div className="omics-status">
@@ -526,11 +637,13 @@ function StudyBrowser({
             ))}
           </div>
           <button className="primary wide" onClick={onExplore}>
-            查看研究概览
+            Study overview
           </button>
-          <button className="text-button wide" onClick={onQuery}>
-            直接配置查询 →
-          </button>
+          <div className="inspector-links">
+            <button onClick={onQuery}>Explore</button>
+            <button onClick={onBenchmark}>Run benchmark</button>
+            <button onClick={onDownload}>Download</button>
+          </div>
           {!selectedMatrices.length && (
             <div className="inspector-warning">
               该研究尚未入库。可以先查看元数据，但运行特征查询前需要在数据管理中导入矩阵。
@@ -547,11 +660,11 @@ function StudyBrowser({
         </div>
         <div>
           <button className="secondary" onClick={onExplore}>
-            探索研究
+            View cohort
           </button>
           <span>或</span>
-          <button className="primary" onClick={onQuery}>
-            ⌕ 按特征查询
+          <button className="primary" onClick={onBenchmark}>
+            Run benchmark →
           </button>
         </div>
       </div>
@@ -562,13 +675,13 @@ function StudyBrowser({
           <h2>示例查询</h2>
         </div>
         <button onClick={onExample}>
-          <strong>PIK3CA expression in GS-BRCA</strong>
-          <span>已入库真实数据 · 671 samples</span>
+          <strong>Explore PIK3CA in GS-BRCA</strong>
+          <span>从 study 进入轻量多组学探索</span>
           <b>→</b>
         </button>
-        <button onClick={() => setSelectedDataset("Pan-cancer")}>
-          <strong>Pan-cancer classification cohort</strong>
-          <span>8,314 published samples</span>
+        <button onClick={onDownload}>
+          <strong>Build a download cart</strong>
+          <span>按 Study · Scale · Omics 选择文件</span>
           <b>→</b>
         </button>
       </section>
@@ -592,7 +705,7 @@ function StudyOverview({
   return (
     <div className="portal-page">
       <div className="breadcrumb">
-        <button onClick={() => setView("studies")}>研究数据</button>
+        <button onClick={() => setView("studies")}>Studies</button>
         <span>/</span>
         <strong>{study?.id}</strong>
       </div>
@@ -610,11 +723,11 @@ function StudyOverview({
           <p>{study?.name}</p>
         </div>
         <div className="overview-actions">
-          <button className="secondary" onClick={() => setView("data")}>
-            管理数据
+          <button className="secondary" onClick={() => setView("download")}>
+            Download data
           </button>
-          <button className="primary" onClick={() => setView("query")}>
-            查询该研究
+          <button className="primary" onClick={() => setView("benchmarks")}>
+            Run benchmark →
           </button>
         </div>
       </section>
@@ -630,64 +743,80 @@ function StudyOverview({
           <small>当前可直接数据库检索</small>
         </article>
         <article>
+          <span>癌种</span>
+          <strong>{study ? cancerCode(study) : "—"}</strong>
+          <small>按癌种连接相关 benchmark studies</small>
+        </article>
+        <article>
           <span>组学类型</span>
           <strong>{study?.omics.length ?? 0}</strong>
           <small>mRNA · miRNA · CNV · Methy</small>
-        </article>
-        <article>
-          <span>适用方法</span>
-          <strong>{methods.length}</strong>
-          <small>{catalog?.metrics[study?.task ?? "classification"].join(" · ")}</small>
         </article>
       </div>
       <section className="content-card">
         <div className="card-heading">
           <div>
-            <span>DATA AVAILABILITY</span>
-            <h2>数据矩阵</h2>
+            <span>DATA AVAILABILITY · OMICS × SCALE</span>
+            <h2>数据可用性矩阵</h2>
           </div>
-          <p>蓝色项目已经完成本地索引。</p>
+          <p>数字为已入库矩阵的 samples × features；未入库项目仍可在 Download 获取。</p>
         </div>
-        <div className="availability-grid">
-          {study?.versions.flatMap((version) =>
-            study.omics.map((modality) => {
-              const matrix = matrices.find(
-                (item) =>
-                  item.version === version && item.modality === modality,
-              );
-              return (
-                <article key={version + modality} className={matrix ? "ready" : ""}>
-                  <div>
-                    <i style={{ background: modalityColors[modality] }} />
-                    <strong>{modality}</strong>
-                    <span>{version}</span>
-                  </div>
-                  {matrix ? (
-                    <>
-                      <b>已索引</b>
-                      <small>
-                        {matrix.sample_count.toLocaleString()} samples ·{" "}
-                        {matrix.feature_count.toLocaleString()} features
-                      </small>
-                    </>
-                  ) : (
-                    <>
-                      <b>未入库</b>
-                      <small>前往数据管理下载并建立索引</small>
-                    </>
-                  )}
-                </article>
-              );
-            }),
-          )}
+        <div className="availability-matrix table-scroll">
+          <table>
+            <thead>
+              <tr><th>Scale \ Omics</th>{study?.omics.map((item) => <th key={item}><i style={{ background: modalityColors[item] }} />{item}</th>)}</tr>
+            </thead>
+            <tbody>
+              {study?.versions.map((matrixVersion) => (
+                <tr key={matrixVersion}>
+                  <th>{matrixVersion}</th>
+                  {study.omics.map((modality) => {
+                    const matrix = matrices.find((item) => item.version === matrixVersion && item.modality === modality);
+                    return (
+                      <td key={modality} className={matrix ? "ready" : "available"}>
+                        <strong>{matrix ? `${matrix.sample_count.toLocaleString()} × ${matrix.feature_count.toLocaleString()}` : "Available"}</strong>
+                        <small>{matrix ? "Indexed locally" : "Download CSV"}</small>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </section>
+      <div className="study-evidence-grid">
+        <section className="content-card evidence-card">
+          <span className="section-kicker">LABELS</span>
+          <h2>{study?.task === "classification" ? "Molecular subtype labels" : study?.task === "clustering" ? "Unsupervised cohort" : "Synthetic missing masks"}</h2>
+          <p>
+            {study?.task === "classification"
+              ? "标签文件与组学矩阵按样本 ID 对齐；入库后可在查询结果中查看逐样本标签。"
+              : study?.task === "clustering"
+                ? "该任务没有预设亚型标签，主要用 SIL 与生存差异评估聚类。"
+                : "完整矩阵按 30% / 50% / 70% 缺失率生成评测掩码。"}
+          </p>
+          <button className="text-button" onClick={() => setView("query")}>Explore labels and samples →</button>
+        </section>
+        <section className="content-card evidence-card">
+          <span className="section-kicker">CLINICAL INFORMATION</span>
+          <h2>{study?.task === "clustering" ? "Survival records available" : "Clinical annotation ready"}</h2>
+          <p>样本的临床与注释资源由官方仓库提供；年龄、分期等字段以实际数据文件为准，不在界面中生成推测值。</p>
+          <button className="text-button" onClick={() => setView("resources")}>View clinical resources →</button>
+        </section>
+        <section className="content-card evidence-card quick-explore-card">
+          <span className="section-kicker">LIGHT EXPLORATION</span>
+          <h2>在当前癌症队列上做快速生物分析</h2>
+          <p>从特征热图、火山图、单基因 Kaplan–Meier 和富集分析开始，不必先配置完整 benchmark。</p>
+          <button className="primary" onClick={() => setView("analysis")}>Open analysis tools</button>
+        </section>
+      </div>
       <div className="two-column">
         <section className="content-card">
           <div className="card-heading">
             <div>
-              <span>BENCHMARK METHODS</span>
-              <h2>适用方法</h2>
+              <span>BENCHMARK METHODS · {catalog?.metrics[study?.task ?? "classification"].join(" · ")}</span>
+              <h2>{methods.length} 个适用方法</h2>
             </div>
           </div>
           <div className="compact-methods">
@@ -698,6 +827,7 @@ function StudyOverview({
               </span>
             ))}
           </div>
+          <button className="text-button" onClick={() => setView("benchmarks")}>Compare methods for this study →</button>
         </section>
         <section className="content-card study-source-card">
           <div className="card-heading">
@@ -1600,37 +1730,58 @@ function BenchmarkCenter({
   catalog,
   jobs,
   results,
+  selectedDataset,
+  setSelectedDataset,
   refreshJobs,
   refreshResults,
   openData,
+  openStudy,
 }: {
   catalog: Catalog | null;
   jobs: Job[];
   results: BenchmarkResult[];
+  selectedDataset: string;
+  setSelectedDataset: (dataset: string) => void;
   refreshJobs: () => Promise<void>;
   refreshResults: () => Promise<void>;
   openData: () => void;
+  openStudy: () => void;
 }) {
-  const [task, setTask] = useState<Task>("classification");
+  const task = catalog?.datasets.find((item) => item.id === selectedDataset)?.task ?? "classification";
   const taskDatasets = catalog?.datasets.filter((item) => item.task === task) ?? [];
-  const [dataset, setDataset] = useState("GS-BRCA");
   const selected =
-    taskDatasets.find((item) => item.id === dataset) ?? taskDatasets[0];
+    taskDatasets.find((item) => item.id === selectedDataset) ?? taskDatasets[0];
   const [version, setVersion] = useState("Top");
   const [method, setMethod] = useState("");
+  const [methodType, setMethodType] = useState<"all" | "classical" | "deep">("all");
   const [modality, setModality] = useState("mRNA");
   const [missingRate, setMissingRate] = useState(0.3);
   const [k, setK] = useState(3);
   const [message, setMessage] = useState("");
   const [readiness, setReadiness] = useState<Readiness | null>(null);
-  const effectiveDataset = selected?.id ?? dataset;
+  const [officialBoards, setOfficialBoards] = useState<{
+    classification: Leaderboard;
+    imputation: Leaderboard;
+    message?: string;
+  } | null>(null);
+  const effectiveDataset = selected?.id ?? selectedDataset;
   const effectiveVersion = selected?.versions.includes(version)
     ? version
     : selected?.versions[0] ?? version;
+  const visibleMethods = (catalog?.methods[task] ?? []).filter(
+    (item) => methodType === "all" || methodGroup(item) === methodType,
+  );
   const effectiveMethod =
-    catalog?.methods[task].some((item) => item.id === method)
+    visibleMethods.some((item) => item.id === method)
       ? method
-      : catalog?.methods[task][0]?.id ?? "";
+      : visibleMethods[0]?.id ?? "";
+  const selectedMethod = catalog?.methods[task].find((item) => item.id === effectiveMethod);
+
+  useEffect(() => {
+    void api<{ classification: Leaderboard; imputation: Leaderboard; message?: string }>("/api/leaderboards")
+      .then(setOfficialBoards)
+      .catch(() => setOfficialBoards(null));
+  }, []);
 
   useEffect(() => {
     if (!effectiveDataset || !effectiveMethod) return;
@@ -1653,10 +1804,10 @@ function BenchmarkCenter({
   }, [task, effectiveDataset, effectiveVersion, effectiveMethod, modality]);
 
   const switchTask = (next: Task) => {
-    setTask(next);
     const first = catalog?.datasets.find((item) => item.task === next);
-    if (first) setDataset(first.id);
+    if (first) setSelectedDataset(first.id);
     setMethod("");
+    setMethodType("all");
   };
 
   const run = async () => {
@@ -1694,9 +1845,9 @@ function BenchmarkCenter({
   return (
     <div className="portal-page">
       <PageTitle
-        eyebrow="BENCHMARK WORKSPACE"
-        title="运行论文基准实验"
-        detail="选择任务、数据集和官方方法；实验在后台运行并保留参数、指标、输出与日志。"
+        eyebrow="MLOMICS BENCHMARK PORTAL · TASKS & METHODS"
+        title="Reproduce baselines under shared scales and metrics"
+        detail="按 Classification、Clustering、Imputation 找到适用 study、官方方法和评价指标，再进入可复现的实验配置。"
       />
       <div className="task-switcher">
         {(["classification", "clustering", "imputation"] as Task[]).map((item) => (
@@ -1710,7 +1861,7 @@ function BenchmarkCenter({
             </span>
             <strong>{taskLabels[item]}</strong>
             <small>
-              {catalog?.methods[item].length ?? 0} methods ·{" "}
+              {catalog?.datasets.filter((dataset) => dataset.task === item).length ?? 0} studies · {catalog?.methods[item].length ?? 0} methods ·{" "}
               {catalog?.metrics[item].join(" / ")}
             </small>
           </button>
@@ -1724,7 +1875,7 @@ function BenchmarkCenter({
           <div className="form-grid">
             <label>
               <span>研究数据</span>
-              <select value={effectiveDataset} onChange={(event) => setDataset(event.target.value)}>
+              <select value={effectiveDataset} onChange={(event) => setSelectedDataset(event.target.value)}>
                 {taskDatasets.map((item) => (
                   <option key={item.id} value={item.id}>{item.id} · {item.name}</option>
                 ))}
@@ -1762,7 +1913,7 @@ function BenchmarkCenter({
             )}
           </div>
           <div className="run-recap">
-            <span><small>DATA</small><strong>{effectiveDataset} / {effectiveVersion}</strong></span>
+            <span><small>STUDY · CANCER</small><strong>{effectiveDataset} · {selected ? cancerCode(selected) : "—"}</strong></span>
             <span><small>METHOD</small><strong>{effectiveMethod}</strong></span>
             <span><small>METRICS</small><strong>{catalog?.metrics[task].join(" · ")}</strong></span>
           </div>
@@ -1779,6 +1930,7 @@ function BenchmarkCenter({
           <button className="primary wide large-button" onClick={run} disabled={!effectiveMethod || !readiness?.ready}>
             启动官方基准任务
           </button>
+          <button className="text-button wide" onClick={openStudy}>View cohort in Studies →</button>
           {message && <div className="inline-message">{message}</div>}
         </section>
         <section className="content-card methods-card">
@@ -1786,8 +1938,15 @@ function BenchmarkCenter({
             <div><span>OFFICIAL METHODS</span><h2>选择方法</h2></div>
             <b>{catalog?.methods[task].length ?? 0}</b>
           </div>
+          <div className="method-type-filter" aria-label="方法类型">
+            {(["all", "classical", "deep"] as const).map((item) => (
+              <button key={item} className={methodType === item ? "active" : ""} onClick={() => setMethodType(item)}>
+                {item === "all" ? "All methods" : item === "classical" ? "Classical" : "Deep"}
+              </button>
+            ))}
+          </div>
           <div className="methods-table">
-            {catalog?.methods[task].map((item) => (
+            {visibleMethods.map((item) => (
               <button
                 key={item.id}
                 className={effectiveMethod === item.id ? "selected" : ""}
@@ -1799,11 +1958,41 @@ function BenchmarkCenter({
               </button>
             ))}
           </div>
+          {selectedMethod && (
+            <div className="method-summary">
+              <div><span>Method</span><strong>{selectedMethod.id}</strong></div>
+              <div><span>Type / runtime</span><strong>{methodGroup(selectedMethod)} · {selectedMethod.runtime}</strong></div>
+              <div><span>Applies to</span><strong>{taskDatasets.length} {task} studies</strong></div>
+              <div><span>Metrics</span><strong>{catalog?.metrics[task].join(", ")}</strong></div>
+            </div>
+          )}
           <p className="dependency-note">
             方法直接调用官方脚本。缺少 Python、R 或 CUDA 依赖时会保留真实错误日志，不生成替代结果。
           </p>
         </section>
       </div>
+      <section className="content-card official-results-card">
+        <div className="card-heading">
+          <div><span>OFFICIAL RESULTS</span><h2>论文基线结果</h2></div>
+          <b>{task === "classification" ? "PREC · NMI · ARI" : task === "imputation" ? "MAE · RMSE" : "SIL · LPS"}</b>
+        </div>
+        {task === "clustering" ? (
+          <EmptyState title="聚类结果按队列解释" detail="运行所选方法后，以 SIL 和生存 log-rank 结果评估；可从 View cohort 回到 Study 查看该队列。" />
+        ) : officialBoards?.[task] ? (
+          <div className="table-scroll official-board">
+            <table>
+              <thead><tr>{officialBoards[task]?.columns.map((column) => <th key={column}>{column}</th>)}</tr></thead>
+              <tbody>
+                {officialBoards[task]?.rows.slice(0, 12).map((row, rowIndex) => (
+                  <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cellIndex === 0 ? <strong>{cell}</strong> : cell}</td>)}</tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState title="官方结果尚未载入" detail={officialBoards?.message ?? "初始化官方 benchmark 仓库后，这里会显示论文发布的真实结果。"} />
+        )}
+      </section>
       <section className="content-card recent-task-card">
         <div className="card-heading">
           <div><span>RECENT RUNS</span><h2>最近基准任务</h2></div>
@@ -2133,6 +2322,110 @@ function ResourcesCenter() {
           </section>
         </>
       )}
+    </div>
+  );
+}
+
+function DownloadCenter({ catalog }: { catalog: Catalog | null }) {
+  const [files, setFiles] = useState<DownloadFile[]>([]);
+  const [task, setTask] = useState<"all" | Task>("all");
+  const [study, setStudy] = useState("all");
+  const [scale, setScale] = useState("Top");
+  const [omics, setOmics] = useState<string[]>(["mRNA", "miRNA", "CNV", "Methy"]);
+  const [cancers, setCancers] = useState<string[]>([]);
+  const [search, setSearch] = useState("");
+  const [cart, setCart] = useState<string[]>([]);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    void api<{ files: DownloadFile[] }>("/api/data/files")
+      .then((payload) => setFiles(payload.files))
+      .catch((error) => setMessage(error instanceof Error ? error.message : "无法读取下载目录"));
+  }, []);
+
+  const cancerOptions = useMemo(
+    () => Array.from(new Set(files.map((file) => file.cancer))).sort((a, b) => a.localeCompare(b)),
+    [files],
+  );
+  const visible = useMemo(
+    () => files.filter((file) =>
+      (task === "all" || file.task === task) &&
+      (study === "all" || file.dataset === study) &&
+      file.version === scale &&
+      omics.includes(file.modality) &&
+      (!cancers.length || cancers.includes(file.cancer)) &&
+      (file.name.toLowerCase().includes(search.toLowerCase()) || file.dataset.toLowerCase().includes(search.toLowerCase())),
+    ),
+    [files, task, study, scale, omics, cancers, search],
+  );
+  const cartFiles = cart.map((id) => files.find((file) => file.id === id)).filter(Boolean) as DownloadFile[];
+  const knownBytes = cartFiles.reduce((sum, file) => sum + (file.bytes ?? 0), 0);
+  const toggleCart = (id: string) => setCart((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  const toggleCancer = (cancer: string) => setCancers((current) => current.includes(cancer) ? current.filter((item) => item !== cancer) : [...current, cancer]);
+  const toggleOmics = (modality: string) => setOmics((current) => current.includes(modality) ? current.filter((item) => item !== modality) : [...current, modality]);
+  const allVisibleSelected = visible.length > 0 && visible.every((file) => cart.includes(file.id));
+  const toggleVisible = () => {
+    const visibleIds = visible.map((file) => file.id);
+    setCart((current) => allVisibleSelected
+      ? current.filter((id) => !visibleIds.includes(id))
+      : Array.from(new Set([...current, ...visibleIds])));
+  };
+  const downloadCart = () => {
+    if (!cartFiles.length) return;
+    cartFiles.forEach((file, index) => {
+      window.setTimeout(() => {
+        const link = document.createElement("a");
+        link.href = apiUrl(file.download_url);
+        link.download = file.name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }, index * 180);
+    });
+    setMessage(`已开始下载 ${cartFiles.length} 个 CSV；首次下载会由本地服务缓存源文件。`);
+  };
+
+  return (
+    <div className="portal-page download-page">
+      <PageTitle
+        eyebrow="MLOMICS BENCHMARK PORTAL · DOWNLOAD"
+        title="Select data and download from this portal"
+        detail="按 Cancer、Task、Study、Scale 和 Omics 选择真实矩阵；默认使用 Top 特征并包含四种组学。"
+      />
+      <div className="download-workspace">
+        <aside className="content-card download-filters">
+          <div className="card-heading"><div><span>FILTER DATA</span><h2>筛选栏</h2></div><b>{visible.length} files</b></div>
+          <label><span>Task</span><select value={task} onChange={(event) => setTask(event.target.value as "all" | Task)}><option value="all">All tasks</option><option value="classification">Classification</option><option value="clustering">Clustering</option><option value="imputation">Imputation</option></select></label>
+          <label><span>Study</span><select value={study} onChange={(event) => setStudy(event.target.value)}><option value="all">All matching studies</option>{catalog?.datasets.filter((item) => task === "all" || item.task === task).map((item) => <option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label>
+          <label><span>Scale</span><select value={scale} onChange={(event) => setScale(event.target.value)}>{["Top", "Aligned", "Original"].map((item) => <option key={item}>{item}</option>)}</select></label>
+          <fieldset><legend>Omics</legend>{catalog?.omics.map((modality) => <label key={modality} className={omics.includes(modality) ? "checked" : ""}><input type="checkbox" checked={omics.includes(modality)} onChange={() => toggleOmics(modality)} /><i style={{ background: modalityColors[modality] }} /><span>{modality}</span></label>)}</fieldset>
+          <fieldset className="download-cancer-filter"><legend>Cancer（可多选）</legend>{cancerOptions.map((cancer) => <label key={cancer} className={cancers.includes(cancer) ? "checked" : ""}><input type="checkbox" checked={cancers.includes(cancer)} onChange={() => toggleCancer(cancer)} /><span>{cancer}</span></label>)}</fieldset>
+          {(cancers.length > 0 || study !== "all" || task !== "all") && <button className="text-button" onClick={() => { setCancers([]); setStudy("all"); setTask("all"); }}>清除队列筛选</button>}
+        </aside>
+
+        <main className="content-card download-catalog">
+          <div className="download-search"><label><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索文件或 Study…" /></label><span>{visible.length} matching files</span></div>
+          <div className="table-scroll">
+            <table>
+              <thead><tr><th><input type="checkbox" checked={allVisibleSelected} onChange={toggleVisible} aria-label="选择全部可见文件" /></th><th>Name</th><th>Study</th><th>Cancer</th><th>Task</th><th>Scale</th><th>Omics</th><th>Samples</th><th>Features</th><th>Size</th><th>Format</th></tr></thead>
+              <tbody>{visible.map((file) => <tr key={file.id} className={cart.includes(file.id) ? "selected" : ""}><td><input type="checkbox" checked={cart.includes(file.id)} onChange={() => toggleCart(file.id)} aria-label={`选择 ${file.name}`} /></td><td><strong>{file.name}</strong><small>{file.local ? "Cached locally" : "Published source"}</small></td><td>{file.dataset}</td><td>{file.cancer}</td><td><span className={"task-badge " + taskClass(file.task)}>{file.task}</span></td><td>{file.version}</td><td><span className="modality-cell"><i style={{ background: modalityColors[file.modality] }} />{file.modality}</span></td><td>{file.samples?.toLocaleString() ?? "—"}</td><td>{file.features?.toLocaleString() ?? "—"}</td><td>{file.bytes ? formatBytes(file.bytes) : "On demand"}</td><td>{file.format}</td></tr>)}</tbody>
+            </table>
+          </div>
+          {!visible.length && <EmptyState title="没有匹配文件" detail="试试 Top 尺度，或清除部分 Cancer、Task 与 Study 筛选。" />}
+        </main>
+
+        <aside className="content-card download-cart">
+          <div className="card-heading"><div><span>DOWNLOAD CART</span><h2>待下载</h2></div><b>{cartFiles.length}</b></div>
+          <div className="cart-summary"><strong>{cartFiles.length} files</strong><span>{knownBytes ? formatBytes(knownBytes) + " cached" : "size resolved on download"}</span></div>
+          <div className="cart-items">
+            {cartFiles.map((file) => <div key={file.id}><span><strong>{file.name}</strong><small>{file.dataset} · {file.version} · {file.modality}</small></span><button onClick={() => toggleCart(file.id)}>Remove</button></div>)}
+          </div>
+          {!cartFiles.length && <EmptyState title="Cart 为空" detail="在文件表中勾选一个或多个矩阵。" />}
+          <button className="primary wide large-button" disabled={!cartFiles.length} onClick={downloadCart}>下载选中的 CSV</button>
+          {cartFiles.length > 0 && <button className="text-button wide" onClick={() => setCart([])}>清空 Cart</button>}
+          {message && <div className="inline-message">{message}</div>}
+        </aside>
+      </div>
     </div>
   );
 }
@@ -2566,6 +2859,8 @@ export default function Home() {
           setSelectedDataset={setSelectedDataset}
           onQuery={() => setView("query")}
           onExplore={() => setView("study")}
+          onBenchmark={() => setView("benchmarks")}
+          onDownload={() => setView("download")}
           onExample={quickExample}
         />
       )}
@@ -2608,11 +2903,15 @@ export default function Home() {
           catalog={catalog}
           jobs={jobs}
           results={benchmarkResults}
+          selectedDataset={selectedDataset}
+          setSelectedDataset={setSelectedDataset}
           refreshJobs={refreshJobs}
           refreshResults={refreshResults}
           openData={() => setView("data")}
+          openStudy={() => setView("study")}
         />
       )}
+      {view === "download" && <DownloadCenter catalog={catalog} />}
       {view === "analysis" && (
         <AnalysisCenter catalog={catalog} refreshJobs={refreshJobs} openData={() => setView("data")} />
       )}

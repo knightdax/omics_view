@@ -221,6 +221,58 @@ def ingest_annotations(dataset: str, version: str) -> None:
         connection.commit()
 
 
+def list_download_files() -> List[Dict[str, object]]:
+    """Describe every published matrix without downloading it first."""
+    published_top_features = {"mRNA": 5000, "miRNA": 200, "CNV": 5000, "Methy": 5000}
+    with connect() as connection:
+        indexed_rows = connection.execute(
+            """
+            SELECT dataset, version, modality, sample_count, feature_count
+            FROM matrices
+            WHERE feature_count > 0
+            """
+        ).fetchall()
+    indexed = {
+        (row["dataset"], row["version"], row["modality"]): row
+        for row in indexed_rows
+    }
+    files: List[Dict[str, object]] = []
+    for dataset, info in DATASET_BY_ID.items():
+        cancer = "Pan-cancer" if dataset == "Pan-cancer" else dataset.removeprefix("GS-").removeprefix("Imp-")
+        for version in info["versions"]:
+            for modality in info["omics"]:
+                relative_path = matrix_relative_path(dataset, version, modality)
+                local_path = RAW_DATA_ROOT / relative_path
+                row = indexed.get((dataset, version, modality))
+                query = f"dataset={quote(dataset)}&version={quote(version)}&modality={quote(modality)}"
+                files.append({
+                    "id": f"{dataset}|{version}|{modality}",
+                    "name": Path(relative_path).name,
+                    "dataset": dataset,
+                    "cancer": cancer,
+                    "task": info["task"],
+                    "version": version,
+                    "modality": modality,
+                    "samples": row["sample_count"] if row else info["published_samples"],
+                    "features": row["feature_count"] if row else published_top_features.get(modality) if version == "Top" else None,
+                    "bytes": local_path.stat().st_size if local_path.is_file() else None,
+                    "format": "CSV",
+                    "local": local_path.is_file(),
+                    "download_url": f"/api/data/download?{query}",
+                })
+    return files
+
+
+def download_matrix_file(dataset: str, version: str, modality: str) -> Path:
+    info = dataset_or_error(dataset)
+    if version not in info["versions"]:
+        raise ValueError(f"{dataset} does not provide version {version}")
+    if modality not in OMICS:
+        raise ValueError(f"Unknown modality: {modality}")
+    path, _ = _download(matrix_relative_path(dataset, version, modality))
+    return path
+
+
 def query_features(dataset: str, version: str, modalities: List[str], features: List[str]) -> Dict[str, object]:
     matrices = []
     with connect() as connection:

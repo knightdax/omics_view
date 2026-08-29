@@ -33,7 +33,13 @@ from .runners import (
     runtime_capabilities,
 )
 from .settings import BENCHMARK_ROOT, DATABASE_PATH, LOGS_ROOT, RESULTS_ROOT, ensure_directories
-from .storage import ingest_matrix, query_features, search_features
+from .storage import (
+    download_matrix_file,
+    ingest_matrix,
+    list_download_files,
+    query_features,
+    search_features,
+)
 
 _ingest_queue_lock = threading.Lock()
 
@@ -131,6 +137,27 @@ def catalog() -> Dict[str, object]:
         "matrices": matrix_status(),
         "runtime": runtime_capabilities(),
     }
+
+
+@app.get("/api/data/files")
+def data_files() -> Dict[str, object]:
+    return {"files": list_download_files()}
+
+
+@app.get("/api/data/download")
+def download_data_file(dataset: str, version: str, modality: str) -> FileResponse:
+    try:
+        path = download_matrix_file(dataset, version, modality)
+    except KeyError as error:
+        raise HTTPException(404, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    return FileResponse(
+        path,
+        media_type="text/csv",
+        filename=path.name,
+        content_disposition_type="attachment",
+    )
 
 
 @app.post("/api/data/ingest")

@@ -139,6 +139,26 @@ class CatalogTest(unittest.TestCase):
 
 
 class StorageTest(unittest.TestCase):
+    def test_download_catalog_covers_every_study_scale_and_omics(self) -> None:
+        previous_database = database.DATABASE_PATH
+        previous_raw_root = storage.RAW_DATA_ROOT
+        try:
+            with tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                database.DATABASE_PATH = root / "mlomics.sqlite3"
+                storage.RAW_DATA_ROOT = root / "raw" / "Main_Dataset"
+                database.initialize_database()
+                files = storage.list_download_files()
+                expected = sum(len(item["versions"]) * len(item["omics"]) for item in DATASETS)
+                self.assertEqual(len(files), expected)
+                brca = next(item for item in files if item["id"] == "GS-BRCA|Top|mRNA")
+                self.assertEqual(brca["cancer"], "BRCA")
+                self.assertEqual(brca["samples"], 671)
+                self.assertEqual(brca["download_url"], "/api/data/download?dataset=GS-BRCA&version=Top&modality=mRNA")
+        finally:
+            database.DATABASE_PATH = previous_database
+            storage.RAW_DATA_ROOT = previous_raw_root
+
     def test_ingest_search_and_query_use_sqlite(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

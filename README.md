@@ -2,6 +2,16 @@
 
 本项目把 [Cancer-Multi-Omics-Benchmark](https://github.com/chenzRG/Cancer-Multi-Omics-Benchmark) 包装成一个只在本机运行的动态平台，覆盖真实数据管理、特征检索、分类、聚类、缺失值填补、生物学分析、知识库、论文排行榜和任务日志。
 
+## 门户信息架构
+
+顶栏围绕三个核心入口组织，但底层共享同一套 Study：
+
+- **Studies**：面向生物用户，按癌种和任务浏览 20 个队列；查看组学 × 特征尺度、标签、临床资源并进入轻量探索。
+- **Benchmark**：面向机器学习用户，按 Classification / Clustering / Imputation 浏览方法、指标和官方结果，并在同一 Study 上运行基准实验。
+- **Download**：按 Cancer、Task、Study、Scale 和 Omics 筛选真实 CSV，加入下载 Cart 后从本地服务获取；首次下载会缓存源文件。
+
+Studies 与 Benchmark 双向联动：从队列可直接带入基准实验，从方法与结果也可以返回对应 cohort。
+
 ## 架构
 
 - 前端：Next.js / React，默认 `http://127.0.0.1:3000`
