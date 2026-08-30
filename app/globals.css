@@ -1753,39 +1753,53 @@ a {
   background: #f2f4f6;
 }
 
+/* Twenty rows of filled buttons would out-shout the data they belong to, so the
+   actions stay quiet until the row is hovered or selected. */
 .study-row-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 1px;
 }
 
 .study-row-actions button {
-  height: 25px;
-  padding: 0 9px;
-  border: 1px solid var(--line);
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
   border-radius: 3px;
-  color: #45606f;
-  background: #fff;
+  color: #667883;
+  background: none;
   font-size: 10px;
-  font-weight: 620;
+  font-weight: 650;
   white-space: nowrap;
   cursor: pointer;
-}
-
-.study-row-actions button:hover {
-  border-color: #9fc8df;
-  color: var(--blue-dark);
-  background: #f2f9fd;
+  transition: color 0.12s ease, background-color 0.12s ease;
 }
 
 .study-row-actions button.primary {
-  border-color: var(--blue);
-  color: #fff;
-  background: var(--blue);
+  color: #3f6f92;
 }
 
-.study-row-actions button.primary:hover {
-  background: var(--blue-dark);
+.study-row:hover .study-row-actions button,
+.study-row.selected .study-row-actions button {
+  color: #4e6373;
+}
+
+.study-row:hover .study-row-actions button.primary,
+.study-row.selected .study-row-actions button.primary {
+  color: var(--blue);
+}
+
+.study-row-actions button:hover,
+.study-row:hover .study-row-actions button:hover,
+.study-row.selected .study-row-actions button:hover {
+  color: var(--blue-dark);
+  background: #eaf3fa;
+}
+
+.study-row-actions button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
 }
 
 .study-name {
