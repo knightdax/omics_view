@@ -90,6 +90,10 @@ docker compose -f docker-compose.production.yml up -d --build
 
 Benchmark 页的每个方法都链到它在该仓库中的实现目录，`backend/tests` 会校验这些路径确实存在，避免仓库改版后留下死链。
 
+## 下载页的文件大小
+
+下载页对未入库的矩阵也显示真实体积：首次访问时读取一次数据集的文件清单，把每个文件的字节数缓存到 `runtime/published-sizes.json`。取不到时退回“按需解析”，不会阻塞页面。
+
 ## 数据入库
 
 在“数据管理”操作，既可以入库当前选择，也可以补齐某个研究的全部版本和组学。命令行方式：

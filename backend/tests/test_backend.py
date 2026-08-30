@@ -6,7 +6,7 @@ import importlib.util
 import time
 from pathlib import Path
 
-from backend.app import auxiliary, database, leaderboards, runners, storage
+from backend.app import auxiliary, database, leaderboards, published_index, runners, storage
 from backend.app.catalog import ANALYSIS_TOOLS, DATASETS, METHODS, METRICS
 from backend.app.classification_worker import evaluate_predictions
 
@@ -326,6 +326,33 @@ class AuxiliaryTest(unittest.TestCase):
         self.assertEqual(auxiliary.resolve_label_codes(samples, ["0", "1"], {"S1": "BRCA"}), {})
         # Mismatched lengths mean the sample order is unknown.
         self.assertEqual(auxiliary.resolve_label_codes(samples, ["0"], clinical), {})
+
+
+class PublishedIndexTest(unittest.TestCase):
+    ENTRIES = [
+        {"type": "directory", "path": "Main_Dataset/GS-BRCA"},
+        {"type": "file", "path": "Main_Dataset/GS-BRCA/Top/BRCA_mRNA_top.csv", "size": 61281639},
+        {"type": "file", "path": "Main_Dataset/GS-BRCA/Top/empty.csv", "size": 0},
+        {"type": "file", "path": "Auxiliary_Resource/notes.csv", "size": 12},
+    ]
+
+    def test_tree_yields_matrix_paths_with_their_sizes(self) -> None:
+        sizes = published_index.parse_tree(self.ENTRIES, prefix="Main_Dataset/")
+        # Directories, empty files, and paths outside the prefix are all dropped.
+        self.assertEqual(sizes, {"GS-BRCA/Top/BRCA_mRNA_top.csv": 61281639})
+
+    def test_cache_round_trips(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / "nested" / "sizes.json"
+            self.assertEqual(published_index.read_cache(cache), {})
+            published_index.write_cache(cache, {"a/b.csv": 42}, "https://example.test")
+            self.assertEqual(published_index.read_cache(cache), {"a/b.csv": 42})
+
+    def test_damaged_cache_is_ignored_rather_than_raising(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / "sizes.json"
+            cache.write_text("{not json", encoding="utf-8")
+            self.assertEqual(published_index.read_cache(cache), {})
 
 
 class MethodCodeTest(unittest.TestCase):

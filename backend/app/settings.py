@@ -15,6 +15,11 @@ BENCHMARK_ROOT = Path(
 ).resolve()
 
 HF_BASE = "https://huggingface.co/datasets/AIBIC/MLOmics/resolve/main"
+# Lists every published file with its size, so the download page can show sizes
+# before anything is fetched.
+HF_TREE_URL = (
+    "https://huggingface.co/api/datasets/AIBIC/MLOmics/tree/main/Main_Dataset?recursive=1"
+)
 GITHUB_REPOSITORY = "https://github.com/chenzRG/Cancer-Multi-Omics-Benchmark.git"
 
 

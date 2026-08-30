@@ -5,6 +5,7 @@ import json
 import math
 import os
 import sqlite3
+import urllib.error
 import urllib.request
 import zlib
 from array import array
@@ -20,7 +21,8 @@ from .auxiliary import (
 )
 from .catalog import DATASET_BY_ID, OMICS, dataset_or_error
 from .database import connect, utc_now
-from .settings import BENCHMARK_ROOT, HF_BASE, RAW_DATA_ROOT
+from .published_index import parse_tree, read_cache, write_cache
+from .settings import BENCHMARK_ROOT, HF_BASE, HF_TREE_URL, RAW_DATA_ROOT, RUNTIME_ROOT
 
 Progress = Callable[[float, str], None]
 
@@ -414,9 +416,35 @@ def study_annotation_summary(dataset: str, version: str) -> Dict[str, object]:
     return {**base, "type": annotation_type, "available": True, "cached": cached, "sourceUrl": url, **summary}
 
 
+def published_sizes(refresh: bool = False) -> Dict[str, int]:
+    """Byte sizes of the published matrices, cached after the first lookup.
+
+    The listing is fetched once and stored under runtime/; if the host is
+    unreachable the download page simply reports sizes on demand instead.
+    """
+    cache = RUNTIME_ROOT / "published-sizes.json"
+    if not refresh:
+        cached = read_cache(cache)
+        if cached:
+            return cached
+    request = urllib.request.Request(
+        HF_TREE_URL, headers={"User-Agent": "MLOmics-Local-Workbench/1.0"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            entries = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError):
+        return {}
+    sizes = parse_tree(entries, prefix="Main_Dataset/")
+    if sizes:
+        write_cache(cache, sizes, HF_TREE_URL)
+    return sizes
+
+
 def list_download_files() -> List[Dict[str, object]]:
     """Describe every published matrix without downloading it first."""
     published_top_features = {"mRNA": 5000, "miRNA": 200, "CNV": 5000, "Methy": 5000}
+    remote_sizes = published_sizes()
     with connect() as connection:
         indexed_rows = connection.execute(
             """
@@ -448,7 +476,11 @@ def list_download_files() -> List[Dict[str, object]]:
                     "modality": modality,
                     "samples": row["sample_count"] if row else info["published_samples"],
                     "features": row["feature_count"] if row else published_top_features.get(modality) if version == "Top" else None,
-                    "bytes": local_path.stat().st_size if local_path.is_file() else None,
+                    "bytes": (
+                        local_path.stat().st_size
+                        if local_path.is_file()
+                        else remote_sizes.get(relative_path)
+                    ),
                     "format": "CSV",
                     "local": local_path.is_file(),
                     "download_url": f"/api/data/download?{query}",

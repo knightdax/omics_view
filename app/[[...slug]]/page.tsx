@@ -3099,7 +3099,7 @@ function ResourcesCenter() {
 function DownloadCenter({ catalog }: { catalog: Catalog | null }) {
   const [files, setFiles] = useState<DownloadFile[]>([]);
   const [task, setTask] = useState<"all" | Task>("all");
-  const [study, setStudy] = useState("all");
+  const [selectedStudy, setStudy] = useState("all");
   const [scale, setScale] = useState("Top");
   const [omics, setOmics] = useState<string[]>(["mRNA", "miRNA", "CNV", "Methy"]);
   const [cancers, setCancers] = useState<string[]>([]);
@@ -3118,6 +3118,19 @@ function DownloadCenter({ catalog }: { catalog: Catalog | null }) {
     () => Array.from(new Set(files.map((file) => file.cancer))).sort((a, b) => a.localeCompare(b)),
     [files],
   );
+  // Study choices follow the Task and Cancer filters above them.
+  const studyOptions = useMemo(
+    () =>
+      (catalog?.datasets ?? []).filter(
+        (item) =>
+          (task === "all" || item.task === task) &&
+          (!cancers.length || cancers.includes(item.cancer)),
+      ),
+    [catalog, task, cancers],
+  );
+  // Narrowing the filters above can strand a study selection; fall back rather
+  // than filter the table by a study the picker no longer offers.
+  const study = studyOptions.some((item) => item.id === selectedStudy) ? selectedStudy : "all";
   const visible = useMemo(
     () => files.filter((file) =>
       (task === "all" || file.task === task) &&
@@ -3139,6 +3152,7 @@ function DownloadCenter({ catalog }: { catalog: Catalog | null }) {
   );
   const cartFiles = cart.map((id) => files.find((file) => file.id === id)).filter(Boolean) as DownloadFile[];
   const knownBytes = cartFiles.reduce((sum, file) => sum + (file.bytes ?? 0), 0);
+  const unsizedCount = cartFiles.filter((file) => file.bytes == null).length;
   const toggleCart = (id: string) => setCart((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   const toggleCancer = (cancer: string) => setCancers((current) => current.includes(cancer) ? current.filter((item) => item !== cancer) : [...current, cancer]);
   const toggleOmics = (modality: string) => setOmics((current) => current.includes(modality) ? current.filter((item) => item !== modality) : [...current, modality]);
@@ -3182,7 +3196,7 @@ function DownloadCenter({ catalog }: { catalog: Catalog | null }) {
           </div>
           {filtersOpen && (<>
           <label><span>Task</span><select value={task} onChange={(event) => setTask(event.target.value as "all" | Task)}><option value="all">All tasks</option><option value="classification">Classification</option><option value="clustering">Clustering</option><option value="imputation">Imputation</option></select></label>
-          <label><span>Study</span><select value={study} onChange={(event) => setStudy(event.target.value)}><option value="all">All matching studies</option>{catalog?.datasets.filter((item) => task === "all" || item.task === task).map((item) => <option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label>
+          <label><span>Study</span><select value={study} onChange={(event) => setStudy(event.target.value)}><option value="all">All matching studies</option>{studyOptions.map((item) => <option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label>
           <label><span>Scale</span><select value={scale} onChange={(event) => setScale(event.target.value)}>{["Top", "Aligned", "Original"].map((item) => <option key={item}>{item}</option>)}</select></label>
           <fieldset><legend>Omics</legend>{catalog?.omics.map((modality) => <label key={modality} className={omics.includes(modality) ? "checked" : ""}><input type="checkbox" checked={omics.includes(modality)} onChange={() => toggleOmics(modality)} /><i style={{ background: modalityColors[modality] }} /><span>{modality}</span></label>)}</fieldset>
           <fieldset className="download-cancer-filter"><legend>Cancer（可多选）</legend>{cancerOptions.map((cancer) => <label key={cancer} className={cancers.includes(cancer) ? "checked" : ""}><input type="checkbox" checked={cancers.includes(cancer)} onChange={() => toggleCancer(cancer)} /><span>{cancer}</span></label>)}</fieldset>
@@ -3195,10 +3209,27 @@ function DownloadCenter({ catalog }: { catalog: Catalog | null }) {
 
         <aside className="content-card download-cart">
           <div className="card-heading"><div><span>DOWNLOAD CART</span><h2>待下载</h2></div><b>{cartFiles.length}</b></div>
-          <div className="cart-summary"><strong>{cartFiles.length} files</strong><span>{knownBytes ? formatBytes(knownBytes) + " cached" : "size resolved on download"}</span></div>
+          <div className="cart-summary">
+            <strong>{cartFiles.length} files</strong>
+            <span>
+              {formatBytes(knownBytes)}
+              {unsizedCount > 0 && ` · ${unsizedCount} 个大小未知`}
+            </span>
+          </div>
           {cartFiles.length > 0 && (
             <div className="cart-items">
-              {cartFiles.map((file) => <div key={file.id}><span><strong>{file.name}</strong><small>{file.dataset} · {file.version} · {file.modality}</small></span><button onClick={() => toggleCart(file.id)}>Remove</button></div>)}
+              {cartFiles.map((file) => (
+                <div key={file.id}>
+                  <span>
+                    <strong>{file.name}</strong>
+                    <small>
+                      {file.dataset} · {file.version} · {file.modality} ·{" "}
+                      {file.bytes ? formatBytes(file.bytes) : "大小未知"}
+                    </small>
+                  </span>
+                  <button onClick={() => toggleCart(file.id)}>Remove</button>
+                </div>
+              ))}
             </div>
           )}
           {!cartFiles.length && <p className="cart-hint">在右侧文件表中勾选一个或多个矩阵。</p>}
