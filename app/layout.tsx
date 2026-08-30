@@ -7,8 +7,8 @@ export async function generateMetadata(): Promise<Metadata> {
   const protocol = requestHeaders.get("x-forwarded-proto") ?? "https";
   const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "localhost:3000";
   const origin = `${protocol}://${host}`;
-  const title = "MLOmics Portal｜Cancer Multi-Omics Benchmark";
-  const description = "以 Studies、Benchmark、Download 为核心入口的癌症多组学 benchmark 门户：浏览队列、复现官方基线并下载真实矩阵。";
+  const title = "MLOmics Portal | Cancer Multi-Omics Benchmark";
+  const description = "Cancer multi-omics benchmark portal: browse cohorts, reproduce official baselines and download the published matrices.";
 
   return {
     title,
@@ -17,7 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
       title,
       description,
       type: "website",
-      images: [{ url: `${origin}/og.png`, width: 1536, height: 1024, alt: "MLOmics Portal 癌症多组学研究平台" }],
+      images: [{ url: `${origin}/og.png`, width: 1536, height: 1024, alt: "MLOmics Portal cancer multi-omics platform" }],
     },
     twitter: {
       card: "summary_large_image",
@@ -30,7 +30,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="zh-CN">
+    <html lang="en">
       <body>{children}</body>
     </html>
   );

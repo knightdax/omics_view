@@ -17,11 +17,11 @@ CANCER_TYPE_LABEL_DATASETS = {"Pan-cancer"}
 # Columns of Auxiliary_Resource/Clinical_annotation/Clinical_Rec.csv that the
 # portal reports as clinical evidence, mapped to the label shown in the UI.
 CLINICAL_FIELDS = {
-    "days": "生存",
-    "status": "结局",
-    "age_at_initial_pathologic_diagnosis": "年龄",
-    "gender": "性别",
-    "pathologic_stage": "分期",
+    "days": "Survival",
+    "status": "Outcome",
+    "age_at_initial_pathologic_diagnosis": "Age",
+    "gender": "Sex",
+    "pathologic_stage": "Pathologic stage",
 }
 
 

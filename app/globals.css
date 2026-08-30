@@ -72,7 +72,7 @@
 
 .collection-overview {
   display: grid;
-  grid-template-columns: minmax(250px, 1.1fr) minmax(300px, 1fr) minmax(250px, 0.9fr);
+  grid-template-columns: minmax(150px, 0.5fr) minmax(300px, 1fr) minmax(250px, 0.9fr);
   min-height: 132px;
   margin-bottom: 18px;
   overflow: hidden;
@@ -90,30 +90,16 @@
   border-right: 0;
 }
 
+.overview-copy {
+  display: flex;
+  align-items: center;
+}
+
 .overview-copy span {
   color: var(--blue);
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.13em;
-}
-
-.overview-copy strong,
-.overview-copy p {
-  display: block;
-}
-
-.overview-copy strong {
-  margin-top: 9px;
-  color: var(--navy);
-  font-size: 15px;
-  line-height: 1.45;
-}
-
-.overview-copy p {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.55;
 }
 
 .task-distribution,

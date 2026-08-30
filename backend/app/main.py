@@ -223,18 +223,18 @@ def ingest(request: IngestRequest) -> Dict[str, object]:
         results = []
         try:
             with _ingest_queue_lock:
-                update_job(job["id"], status="running", progress=0.01, message="准备下载并入库", started_at=utc_now())
+                update_job(job["id"], status="running", progress=0.01, message="Preparing download and ingestion", started_at=utc_now())
                 count = max(1, len(request.modalities))
                 for index, modality in enumerate(request.modalities):
                     base = index / count
                     span = 1 / count
 
                     def progress(value: float, message: str) -> None:
-                        update_job(job["id"], progress=min(0.99, base + value * span), message=f"{modality}：{message}")
+                        update_job(job["id"], progress=min(0.99, base + value * span), message=f"{modality}: {message}")
 
                     results.append(ingest_matrix(request.dataset, request.version, modality, progress))
             update_job(
-                job["id"], status="completed", progress=1.0, message="数据已写入本地数据库",
+                job["id"], status="completed", progress=1.0, message="Data saved to the local database",
                 result_json=json.dumps({"matrices": results}, ensure_ascii=False), finished_at=utc_now(),
             )
         except Exception as error:
@@ -278,7 +278,7 @@ def ingest_batch(request: BatchIngestRequest) -> Dict[str, object]:
         failures = []
         total = max(1, len(specs))
         with _ingest_queue_lock:
-            update_job(job["id"], status="running", progress=0.01, message=f"准备处理 {len(specs)} 个矩阵", started_at=utc_now())
+            update_job(job["id"], status="running", progress=0.01, message=f"Preparing to process {len(specs)} matrices", started_at=utc_now())
             existing = {
                 (str(row["dataset"]), str(row["version"]), str(row["modality"]))
                 for row in matrix_status()
@@ -287,14 +287,14 @@ def ingest_batch(request: BatchIngestRequest) -> Dict[str, object]:
                 key = (dataset, version, modality)
                 if request.skip_existing and key in existing:
                     skipped.append({"dataset": dataset, "version": version, "modality": modality})
-                    update_job(job["id"], progress=(index + 1) / total, message=f"跳过已入库矩阵 {dataset} / {version} / {modality}")
+                    update_job(job["id"], progress=(index + 1) / total, message=f"Skipping ingested matrix {dataset} / {version} / {modality}")
                     continue
 
                 def progress(value: float, message: str) -> None:
                     update_job(
                         job["id"],
                         progress=min(0.99, (index + value) / total),
-                        message=f"{dataset} / {version} / {modality}：{message}",
+                        message=f"{dataset} / {version} / {modality}: {message}",
                     )
 
                 try:
@@ -308,7 +308,7 @@ def ingest_batch(request: BatchIngestRequest) -> Dict[str, object]:
                         "error": str(error),
                     })
         status = "failed" if failures and not imported and not skipped else "completed"
-        message = f"批量入库完成：新增 {len(imported)}，跳过 {len(skipped)}，失败 {len(failures)}"
+        message = f"Batch ingestion complete: {len(imported)} imported, {len(skipped)} skipped, {len(failures)} failed"
         update_job(
             job["id"],
             status=status,
@@ -426,7 +426,7 @@ def knowledge_search(
     }
     path = files[source]
     if not path.exists():
-        raise HTTPException(409, "官方基准仓库尚未初始化，知识库暂不可用")
+        raise HTTPException(409, "The official benchmark repository is not initialized; the knowledge base is unavailable")
     term = q.casefold()
     matches = []
     with path.open("r", encoding="utf-8-sig", newline="") as handle:

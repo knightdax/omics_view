@@ -24,7 +24,8 @@ test("renders the local multi-omics portal", async () => {
   assert.match(html, />Download</);
   assert.match(html, /COLLECTION STRUCTURE/);
   assert.match(html, /Run benchmark/);
-  assert.doesNotMatch(html, /这个版本不再生成任何演示数字|查询会直接读取论文作者发布的 CSV/);
+  assert.match(html, /lang="en"/);
+  assert.doesNotMatch(html, /[\u4e00-\u9fff]/);
 });
 
 test("deep links render the portal instead of a 404", async () => {
@@ -48,10 +49,10 @@ test("frontend targets the local Python API", async () => {
   assert.match(page, /\/api\/analysis\/run/);
   assert.match(page, /\/api\/analysis\/readiness/);
   assert.match(page, /\/api\/results/);
-  assert.match(page, /多组学热图/);
-  assert.match(page, /修改查询/);
-  assert.match(page, /相关性/);
-  assert.match(page, /临床 \/ 标签/);
+  assert.match(page, /Multi-omics heatmap/);
+  assert.match(page, /Modify query/);
+  assert.match(page, /Correlation/);
+  assert.match(page, /Clinical \/ labels/);
   assert.match(page, /downloadResult/);
   assert.match(page, /DownloadCenter/);
   assert.match(page, /\/api\/studies\//);

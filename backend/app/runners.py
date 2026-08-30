@@ -147,21 +147,21 @@ def benchmark_readiness(params: Dict[str, object]) -> Dict[str, object]:
 
     issues: List[str] = []
     if not BENCHMARK_ROOT.exists():
-        issues.append("官方基准仓库尚未初始化")
+        issues.append("The official benchmark repository is not initialized")
     missing_entrypoints = [
         str(path)
         for path in _benchmark_entrypoints(task, method)
         if not path.is_file()
     ]
     if missing_entrypoints:
-        issues.append("运行入口不存在：" + "、".join(missing_entrypoints))
+        issues.append("Missing run entrypoints: " + ", ".join(missing_entrypoints))
     missing_dependencies = [
         _requirement_label(requirement)
         for requirement in METHOD_REQUIREMENTS[task][method]
         if not _requirement_available(requirement)
     ]
     if missing_dependencies:
-        issues.append("缺少运行依赖：" + "、".join(missing_dependencies))
+        issues.append("Missing runtime dependencies: " + ", ".join(missing_dependencies))
 
     required_modalities = [modality] if task == "imputation" else ["mRNA", "miRNA", "CNV", "Methy"]
     missing_files = []
@@ -170,7 +170,7 @@ def benchmark_readiness(params: Dict[str, object]) -> Dict[str, object]:
         if not path.exists():
             missing_files.append(str(path.relative_to(RAW_DATA_ROOT)))
     if missing_files:
-        issues.append(f"缺少 {len(missing_files)} 个原始组学矩阵")
+        issues.append(f"Missing {len(missing_files)} raw omics matrices")
 
     return {
         "ready": not issues,
@@ -193,23 +193,23 @@ def analysis_readiness(tool_id: str, params: Dict[str, object]) -> Dict[str, obj
     expected = str(manifest["task"])
     issues: List[str] = []
     if expected == "pan-cancer" and dataset != "Pan-cancer":
-        issues.append("该分析仅支持 Pan-cancer 数据集")
+        issues.append("This analysis only supports the Pan-cancer dataset")
     elif expected == "classification" and (info["task"] != "classification" or dataset == "Pan-cancer"):
-        issues.append("该分析需要 GS-* 分类数据集")
+        issues.append("This analysis requires a GS-* classification dataset")
     elif expected == "clustering" and info["task"] != "clustering":
-        issues.append("该分析需要聚类数据集")
+        issues.append("This analysis requires a clustering dataset")
     if version not in info["versions"]:
-        issues.append(f"{dataset} 不提供 {version} 版本")
+        issues.append(f"{dataset} does not provide version {version}")
     if modality not in info["omics"]:
-        issues.append(f"{dataset} 不提供 {modality} 组学")
+        issues.append(f"{dataset} does not provide the {modality} modality")
 
     matrix_path = RAW_DATA_ROOT / matrix_relative_path(dataset, version, modality)
     if not matrix_path.exists():
-        issues.append("所选原始矩阵尚未入库")
+        issues.append("The selected raw matrix has not been ingested")
     annotation = annotation_relative_path(dataset, version)
     annotation_path = RAW_DATA_ROOT / annotation[1] if annotation else None
     if annotation_path is None or not annotation_path.exists():
-        issues.append("所选数据集的标签或生存注释尚未入库")
+        issues.append("Labels or survival annotations for the selected dataset have not been ingested")
 
     missing_features: List[str] = []
     feature_versions: Dict[str, List[str]] = {}
@@ -235,11 +235,11 @@ def analysis_readiness(tool_id: str, params: Dict[str, object]) -> Dict[str, obj
             for feature in missing_features:
                 versions = feature_versions[feature]
                 details.append(
-                    f"{feature}（可用版本：{'、'.join(versions)}）"
-                    if versions else f"{feature}（其他已入库版本也未找到）"
+                    f"{feature} (available in: {', '.join(versions)})"
+                    if versions else f"{feature} (not found in other ingested versions)"
                 )
             issues.append(
-                f"{dataset} / {version} / {modality} 不包含所选基因：" + "；".join(details)
+                f"{dataset} / {version} / {modality} does not contain the selected genes: " + "; ".join(details)
             )
 
     missing_dependencies: List[str] = []
@@ -255,9 +255,9 @@ def analysis_readiness(tool_id: str, params: Dict[str, object]) -> Dict[str, obj
         ]
         source_path = Path(__file__).with_name("analysis_worker.py")
     if missing_dependencies:
-        issues.append("缺少运行依赖：" + "、".join(missing_dependencies))
+        issues.append("Missing runtime dependencies: " + ", ".join(missing_dependencies))
     if not source_path.exists():
-        issues.append("分析执行器不存在")
+        issues.append("Analysis runner not found")
     return {
         "ready": not issues,
         "issues": issues,
@@ -275,7 +275,7 @@ def bootstrap_repository() -> Dict[str, object]:
 
     def run() -> None:
         log_path = LOGS_ROOT / f"{job['id']}.log"
-        update_job(job["id"], status="running", started_at=utc_now(), progress=0.1, message="正在获取官方基准仓库", log_path=str(log_path))
+        update_job(job["id"], status="running", started_at=utc_now(), progress=0.1, message="Fetching the official benchmark repository", log_path=str(log_path))
         try:
             if (BENCHMARK_ROOT / ".git").exists():
                 command = ["git", "-C", str(BENCHMARK_ROOT), "pull", "--ff-only"]
@@ -287,7 +287,7 @@ def bootstrap_repository() -> Dict[str, object]:
             if process.returncode:
                 raise RuntimeError(f"git exited with code {process.returncode}")
             update_job(
-                job["id"], status="completed", progress=1.0, message="官方基准仓库已就绪",
+                job["id"], status="completed", progress=1.0, message="Official benchmark repository ready",
                 result_json=json.dumps({"benchmark_root": str(BENCHMARK_ROOT)}, ensure_ascii=False), finished_at=utc_now(),
             )
         except Exception as error:
@@ -425,7 +425,7 @@ def _collect_metrics(
 def launch_benchmark(params: Dict[str, object]) -> Dict[str, object]:
     readiness = benchmark_readiness(params)
     if not readiness["ready"]:
-        raise RuntimeError("；".join(str(issue) for issue in readiness["issues"]))
+        raise RuntimeError("; ".join(str(issue) for issue in readiness["issues"]))
     job = create_job("benchmark", params)
     output_dir = RESULTS_ROOT / str(params["task"]) / job["id"]
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -436,10 +436,10 @@ def launch_benchmark(params: Dict[str, object]) -> Dict[str, object]:
 
         log_path = LOGS_ROOT / f"{job['id']}.log"
         started_epoch = time.time()
-        update_job(job["id"], status="running", progress=0.05, message="基准任务运行中", started_at=utc_now(), log_path=str(log_path))
+        update_job(job["id"], status="running", progress=0.05, message="Benchmark running", started_at=utc_now(), log_path=str(log_path))
         try:
             if not BENCHMARK_ROOT.exists():
-                raise FileNotFoundError("官方基准仓库尚未安装，请先在系统页面初始化")
+                raise FileNotFoundError("The official benchmark repository is not installed; initialize it from the system page")
             environment = os.environ.copy()
             environment["MLOMICS_DATA_ROOT"] = str(RAW_DATA_ROOT)
             with log_path.open("w", encoding="utf-8") as log:
@@ -448,17 +448,17 @@ def launch_benchmark(params: Dict[str, object]) -> Dict[str, object]:
                     stdout=log, stderr=subprocess.STDOUT, check=False,
                 )
             if process.returncode:
-                raise RuntimeError(f"任务退出码 {process.returncode}，请查看运行日志")
+                raise RuntimeError(f"Job exited with code {process.returncode}; see the run log")
             metrics = _collect_metrics(job["id"], params, output_dir, started_epoch)
             if not metrics:
-                raise RuntimeError("模型进程已结束，但没有生成可识别的论文评估指标")
+                raise RuntimeError("The model process finished without producing recognized published evaluation metrics")
             artifacts = [
                 str(path.relative_to(output_dir))
                 for path in output_dir.rglob("*")
                 if path.is_file()
             ]
             update_job(
-                job["id"], status="completed", progress=1.0, message="基准任务完成",
+                job["id"], status="completed", progress=1.0, message="Benchmark complete",
                 result_json=json.dumps({
                     "command_adapter": Path(command[1]).name,
                     "output_dir": str(output_dir),
@@ -486,7 +486,7 @@ def _adapt_selected_gene_heatmap(
     marker = "# Add a column for Sample names" if genes else "# Filter DEGAll for genes with"
     marker_index = source.find(marker)
     if marker_index < 0:
-        raise RuntimeError("官方 Heatmap.R 结构已变化，无法应用参数适配")
+        raise RuntimeError("The official Heatmap.R structure has changed; parameter adaptation cannot be applied")
     gene_vector = "c(" + ", ".join(_r_string(gene) for gene in genes) + ")"
     if genes:
         selection = '''feature_names <- rownames(expression_data)
@@ -655,7 +655,7 @@ def launch_analysis(tool_id: str, params: Dict[str, object]) -> Dict[str, object
         raise ValueError(f"Unknown analysis tool: {tool_id}")
     readiness = analysis_readiness(tool_id, params)
     if not readiness["ready"]:
-        raise RuntimeError("；".join(str(issue) for issue in readiness["issues"]))
+        raise RuntimeError("; ".join(str(issue) for issue in readiness["issues"]))
     job_params = {"task": "analysis", "method": tool_id, **params}
     job = create_job("analysis", job_params)
 
@@ -663,10 +663,10 @@ def launch_analysis(tool_id: str, params: Dict[str, object]) -> Dict[str, object
         log_path = LOGS_ROOT / f"{job['id']}.log"
         output_dir = RESULTS_ROOT / "analysis" / job["id"]
         output_dir.mkdir(parents=True, exist_ok=True)
-        update_job(job["id"], status="running", progress=0.05, message=f"正在运行 {manifest['name']}", started_at=utc_now(), log_path=str(log_path))
+        update_job(job["id"], status="running", progress=0.05, message=f"Running {manifest['name']}", started_at=utc_now(), log_path=str(log_path))
         try:
             if not BENCHMARK_ROOT.exists():
-                raise FileNotFoundError("官方基准仓库尚未安装")
+                raise FileNotFoundError("The official benchmark repository is not installed")
             config_path = output_dir / "analysis-config.json"
             config_path.write_text(
                 json.dumps({"tool": manifest, "parameters": params}, ensure_ascii=False, indent=2),
@@ -675,14 +675,14 @@ def launch_analysis(tool_id: str, params: Dict[str, object]) -> Dict[str, object
             if manifest["engine"] == "r":
                 executable = shutil.which("Rscript")
                 if not executable:
-                    raise RuntimeError("本机未安装 Rscript；可使用项目 Docker 环境运行 R 分析")
+                    raise RuntimeError("Rscript is not installed locally; use the project Docker environment to run R analyses")
                 script_path = BENCHMARK_ROOT / "Auxiliary_Resource/R" / str(manifest["source"])
                 wrapper_path = _prepare_r_analysis(script_path, output_dir, params)
                 command = [executable, str(wrapper_path)]
             else:
                 annotation = annotation_relative_path(str(params["dataset"]), str(params.get("version", "Top")))
                 if not annotation:
-                    raise RuntimeError("该分析缺少标签文件")
+                    raise RuntimeError("This analysis requires a label file")
                 command = [
                     sys.executable,
                     str(Path(__file__).with_name("analysis_worker.py")),
@@ -705,7 +705,7 @@ def launch_analysis(tool_id: str, params: Dict[str, object]) -> Dict[str, object
                     check=False,
                 )
             if process.returncode:
-                raise RuntimeError(f"分析退出码 {process.returncode}，请查看日志")
+                raise RuntimeError(f"Analysis exited with code {process.returncode}; see the log")
             artifacts = [
                 str(path.relative_to(output_dir))
                 for path in output_dir.rglob("*")
@@ -715,7 +715,7 @@ def launch_analysis(tool_id: str, params: Dict[str, object]) -> Dict[str, object
                 job["id"],
                 status="completed",
                 progress=1.0,
-                message="分析完成",
+                message="Analysis complete",
                 result_json=json.dumps(
                     {"output_dir": str(output_dir), "artifacts": artifacts},
                     ensure_ascii=False,

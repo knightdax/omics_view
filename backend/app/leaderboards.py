@@ -129,7 +129,7 @@ def read_leaderboards(readme: Path) -> Dict[str, object]:
             "imputation": None,
             "classification_series": None,
             "imputation_series": None,
-            "message": "初始化官方基准仓库后读取论文排行榜",
+            "message": "Initialize the official benchmark repository to view the published leaderboards",
         }
     lines = readme.read_text(encoding="utf-8").splitlines()
     classification = parse_table(lines, "Classification results")

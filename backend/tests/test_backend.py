@@ -289,11 +289,11 @@ class AuxiliaryTest(unittest.TestCase):
             )
             coverage = auxiliary.clinical_coverage(path)
             self.assertEqual(coverage["BRCA"]["records"], 2)
-            self.assertIn("生存", coverage["BRCA"]["fields"])
-            self.assertIn("分期", coverage["BRCA"]["fields"])
+            self.assertIn("Survival", coverage["BRCA"]["fields"])
+            self.assertIn("Pathologic stage", coverage["BRCA"]["fields"])
             # COAD has a record but no follow-up or stage values to report.
             self.assertEqual(coverage["COAD"]["records"], 1)
-            self.assertNotIn("生存", coverage["COAD"]["fields"])
+            self.assertNotIn("Survival", coverage["COAD"]["fields"])
 
     def test_missing_auxiliary_files_degrade_quietly(self) -> None:
         self.assertEqual(auxiliary.cancer_full_names(Path("/nonexistent/README.md")), {})
@@ -396,7 +396,7 @@ class LeaderboardTest(unittest.TestCase):
     def test_absent_official_repository_reports_a_reason(self) -> None:
         payload = leaderboards.read_leaderboards(Path("/nonexistent/README.md"))
         self.assertIsNone(payload["classification_series"])
-        self.assertIn("初始化", str(payload["message"]))
+        self.assertIn("Initialize", str(payload["message"]))
 
 
 if __name__ == "__main__":

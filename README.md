@@ -1,57 +1,66 @@
 # MLOmics Local Workbench
 
-本项目把 [Cancer-Multi-Omics-Benchmark](https://github.com/chenzRG/Cancer-Multi-Omics-Benchmark) 包装成一个只在本机运行的动态平台，覆盖真实数据管理、特征检索、分类、聚类、缺失值填补、生物学分析、知识库、论文排行榜和任务日志。
+MLOmics Local Workbench provides a local interface for the
+[Cancer-Multi-Omics-Benchmark](https://github.com/chenzRG/Cancer-Multi-Omics-Benchmark)
+project. It supports dataset management, feature retrieval, classification,
+clustering, missing-value imputation, downstream analysis, reference
+resources, published leaderboards, and job logs.
 
-## 门户信息架构
+## Portal structure
 
-顶栏围绕三个核心入口组织，但底层共享同一套 Study：
+- **Studies** — Browse the 20 published cohorts by cancer type and task. Review
+  omics availability, feature scales, labels, and clinical resources.
+- **Benchmark** — Browse methods, metrics, and published results for
+  classification, clustering, and imputation, then configure reproducible
+  benchmark runs.
+- **Download** — Filter published CSV files by cancer, task, study, scale, and
+  omics type. Initial downloads are cached locally.
 
-- **Studies**：面向生物用户，按癌种和任务浏览 20 个队列；查看组学 × 特征尺度、标签、临床资源并进入轻量探索。
-- **Benchmark**：面向机器学习用户，按 Classification / Clustering / Imputation 浏览方法、指标和官方结果，并在同一 Study 上运行基准实验。
-- **Download**：按 Cancer、Task、Study、Scale 和 Omics 筛选真实 CSV，加入下载 Cart 后从本地服务获取；首次下载会缓存源文件。
+Explore, Analysis, and Resources operate on a selected study. Data and Runs
+provide dataset management and job monitoring.
 
-Studies 与 Benchmark 双向联动：从队列可直接带入基准实验，从方法与结果也可以返回对应 cohort。两侧各自保留选中的 Study，互相跳转时显式交接，不会串味。
+### Routes
 
-Explore、Analysis、知识库属于 Study 上下文，从 Study 详情页进入；Data 与 Runs 作为工作台放在顶栏右侧。
+Each view has a stable URL that supports sharing, refresh, and browser history:
 
-### 页面地址
-
-每个视图都有可分享、可刷新、可后退的真实 URL：
-
-| 路径 | 页面 |
+| Path | View |
 | --- | --- |
-| `/studies` | 队列列表 |
-| `/studies/{study}` | Study 概览（标签分布、临床摘要、可用矩阵） |
-| `/studies/{study}/explore` · `/results` | 特征查询与结果 |
-| `/benchmark/{task}` · `/benchmark/{task}/{study}` | 任务视角的方法、指标与官方结果 |
-| `/download` | 数据下载 |
-| `/analysis` · `/resources` · `/data` · `/runs` | 分析工具、知识库、数据管理、任务日志 |
+| `/studies` | Cohort catalog |
+| `/studies/{study}` | Study overview: labels, clinical summary, and matrices |
+| `/studies/{study}/explore` · `/results` | Feature query and results |
+| `/benchmark/{task}` · `/benchmark/{task}/{study}` | Methods, metrics, and published results by task |
+| `/download` | Dataset downloads |
+| `/analysis` · `/resources` · `/data` · `/runs` | Analysis, resources, data management, and job logs |
 
-## 架构
+## Architecture
 
-- 前端：Next.js / React，默认 `http://127.0.0.1:3000`
-- 后端：FastAPI，默认 `http://127.0.0.1:8000`
-- 数据库：SQLite，默认 `data/mlomics.sqlite3`
-- 原始数据：首次从 `AIBIC/MLOmics` 下载到 `data/raw/Main_Dataset`
-- 官方代码：安装到 `runtime/Cancer-Multi-Omics-Benchmark`
+- Frontend: Next.js / React at `http://127.0.0.1:3000`
+- Backend: FastAPI at `http://127.0.0.1:8000`
+- Database: SQLite at `data/mlomics.sqlite3`
+- Source data: downloaded from `AIBIC/MLOmics` to `data/raw/Main_Dataset`
+- Official benchmark code: installed at `runtime/Cancer-Multi-Omics-Benchmark`
 
-CSV 只在首次入库和官方模型训练时使用。网页查询读取 SQLite 中按 `(matrix_id, feature)` 建立索引的压缩数值记录。
+CSV files are read during initial ingestion and official model training.
+Interactive feature queries use compressed values indexed by
+`(matrix_id, feature)` in SQLite.
 
-## 启动
+## Getting started
 
-一键部署并启动（首次推荐）：
+For a first-time local deployment:
 
 ```bash
 ./scripts/deploy-local.sh
 ```
 
-该命令会安装前端依赖、创建 Python 虚拟环境、下载或更新论文官方运行器，然后启动本地服务。若处于离线环境或只需查看已有数据，可使用：
+This command installs frontend dependencies, creates a Python virtual
+environment, installs or updates the official benchmark repository, and starts
+the local services. For offline use or access to previously indexed data:
 
 ```bash
 ./scripts/deploy-local.sh --skip-benchmark
 ```
 
-主机已有 Node.js 22、Python 3.9+、FastAPI 与 Uvicorn 时：
+To configure the services manually:
 
 ```bash
 npm install
@@ -59,44 +68,52 @@ npm install
 ./scripts/start-local.sh
 ```
 
-或使用 Docker：
+Or use Docker:
 
 ```bash
 docker compose up --build
 ```
 
-部署到 Linux 服务器（前后端同机、SQLite 和原始数据使用 Docker 数据卷持久化）：
+For a single-host Linux deployment with persistent Docker volumes:
 
 ```bash
 docker compose -f docker-compose.production.yml up -d --build
 ```
 
-生产部署通过同源 `/api` 访问后端；如把前端单独部署到其他域名，请设置后端环境变量 `MLOMICS_CORS_ORIGINS` 为该前端域名。
+Production deployments access the backend through same-origin `/api`. If the
+frontend is hosted on a separate domain, set `MLOMICS_CORS_ORIGINS` to that
+origin in the backend environment.
 
-打开：
+Open:
 
-- 工作台：<http://127.0.0.1:3000>
-- API 文档：<http://127.0.0.1:8000/docs>
+- Workbench: <http://127.0.0.1:3000>
+- API documentation: <http://127.0.0.1:8000/docs>
 
-## 安装官方运行器
+## Official benchmark repository
 
-可以在“数据管理”页面点击初始化，也可以运行：
+Initialize it from Data Management or run:
 
 ```bash
 ./scripts/bootstrap-benchmark.sh
 ```
 
-论文发布的基线结果只从这个仓库的 `README.md` 读取，不在本项目里另存一份副本。仓库未初始化时，Benchmark 页会给出直接的初始化入口而不是空白区块。
+Published baseline results are parsed directly from the repository README and
+are not duplicated in this project. When the repository is unavailable, the
+Benchmark view provides an initialization action.
 
-Benchmark 页的每个方法都链到它在该仓库中的实现目录，`backend/tests` 会校验这些路径确实存在，避免仓库改版后留下死链。
+Each method links to its implementation in the official repository. Backend
+tests validate these paths to detect stale links after upstream changes.
 
-## 下载页的文件大小
+## Published file sizes
 
-下载页对未入库的矩阵也显示真实体积：首次访问时读取一次数据集的文件清单，把每个文件的字节数缓存到 `runtime/published-sizes.json`。取不到时退回“按需解析”，不会阻塞页面。
+The Download view reports file sizes before ingestion. It reads the published
+file manifest once and caches byte counts in `runtime/published-sizes.json`.
+Manifest failures do not block the catalog.
 
-## 数据入库
+## Data ingestion
 
-在“数据管理”操作，既可以入库当前选择，也可以补齐某个研究的全部版本和组学。命令行方式：
+Use Data Management to ingest a selection or all available scales and omics
+types for a study. Command-line equivalent:
 
 ```bash
 python3 scripts/import-data.py \
@@ -105,19 +122,31 @@ python3 scripts/import-data.py \
   --omics mRNA miRNA CNV Methy
 ```
 
-支持 20 个论文数据集、4 种组学和各数据集实际提供的 Original / Top / Aligned 版本。
+The catalog covers 20 published datasets, four omics types, and the Original,
+Top, and Aligned scales available for each dataset.
 
-## 模型与分析依赖
+## Model and analysis dependencies
 
-平台为原仓库全部方法建立了运行适配器。提交任务前会同时检查原始矩阵与 Python、R、CUDA 或系统依赖；条件不满足时页面会给出缺项并阻止无效任务。核心数据入库与检索不依赖 NumPy/Pandas。
+Runtime adapters cover every method in the official repository. Before
+submission, readiness checks validate source matrices and Python, R, CUDA, or
+system dependencies. Invalid jobs are blocked with actionable diagnostics.
+Core ingestion and retrieval do not require NumPy or pandas.
 
-本地基础环境由 `backend/requirements.txt` 提供。生产容器还会安装 `backend/requirements-ml.txt` 中的 CPU 版 TensorFlow、PyTorch、PyTorch Geometric 与 Hydra，并安装 Rscript；论文仓库内置的 MAUI 源码由运行器直接识别。
+`backend/requirements.txt` defines the base local environment. The production
+container also installs the CPU builds of TensorFlow, PyTorch, PyTorch
+Geometric, and Hydra from `backend/requirements-ml.txt`, together with Rscript.
+The runtime detects the MAUI source bundled with the official repository.
 
-“生物分析”使用结构化的研究、版本、组学、基因和 P 值参数。R 工具会生成带参数的官方脚本副本并收集 PDF/图片产物，Python KEGG 工具会输出差异表达表、火山图和富集结果。“基准实验”会读取本地指标表，展示实际完成任务的结果，而不是演示数字。
+Analysis jobs use structured study, scale, omics, gene, and P-value parameters.
+R tools execute parameterized copies of official scripts and collect generated
+PDF and image artifacts. The Python KEGG workflow produces differential
+expression tables, volcano plots, and enrichment results. Benchmark results are
+read from completed local jobs rather than placeholder values.
 
-完整覆盖清单见 [docs/coverage-audit.md](docs/coverage-audit.md)。
+See [docs/coverage-audit.md](docs/coverage-audit.md) for the implementation
+coverage matrix.
 
-## 验证
+## Verification
 
 ```bash
 npm test

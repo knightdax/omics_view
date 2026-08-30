@@ -80,7 +80,7 @@ def _download(relative_path: str, progress: Optional[Progress] = None) -> Tuple[
             output.write(chunk)
             downloaded += len(chunk)
             if progress and total:
-                progress(min(0.45, downloaded / total * 0.45), f"下载 {downloaded / 1024 / 1024:.1f} / {total / 1024 / 1024:.1f} MB")
+                progress(min(0.45, downloaded / total * 0.45), f"Downloaded {downloaded / 1024 / 1024:.1f} / {total / 1024 / 1024:.1f} MB")
     os.replace(partial, destination)
     return destination, url
 
@@ -122,7 +122,7 @@ def ingest_matrix(dataset: str, version: str, modality: str, progress: Optional[
     matrix_id = f"{dataset}|{version}|{modality}"
 
     if progress:
-        progress(0.48, "解析 CSV 表头")
+        progress(0.48, "Parsing CSV header")
     with csv_path.open("r", newline="", encoding="utf-8-sig") as handle:
         reader = csv.reader(handle)
         header = next(reader)
@@ -168,7 +168,7 @@ def ingest_matrix(dataset: str, version: str, modality: str, progress: Optional[
                     batch.clear()
                     if progress:
                         fraction = min(1.0, handle.buffer.tell() / max(1, csv_path.stat().st_size))
-                        progress(0.48 + fraction * 0.46, f"已入库 {feature_count:,} 个特征")
+                        progress(0.48 + fraction * 0.46, f"Indexed {feature_count:,} features")
             if batch:
                 connection.executemany(
                     """
@@ -196,7 +196,7 @@ def ingest_matrix(dataset: str, version: str, modality: str, progress: Optional[
 
     ingest_annotations(dataset, version)
     if progress:
-        progress(1.0, "数据库索引已就绪")
+        progress(1.0, "Database index ready")
     return {
         "dataset": dataset,
         "version": version,
@@ -317,7 +317,7 @@ def _summarise_labels(rows: List[Dict[str, str]], names: Dict[str, Dict[str, str
     counts: Dict[str, int] = {}
     for row in rows:
         value = (row.get(column) or "").strip()
-        counts[value or "未标注"] = counts.get(value or "未标注", 0) + 1
+        counts[value or "Unlabeled"] = counts.get(value or "Unlabeled", 0) + 1
 
     def sort_key(item: Tuple[str, int]) -> Tuple[int, float, str]:
         try:
@@ -395,7 +395,7 @@ def study_annotation_summary(dataset: str, version: str) -> Dict[str, object]:
             **base,
             "type": None,
             "available": False,
-            "reason": "填补任务的数据集不提供标签文件；评测使用按缺失率生成的掩码。",
+            "reason": "Imputation datasets do not include label files; evaluation uses masks generated from the missing rate.",
         }
     annotation_type, relative_path = annotation
     try:
@@ -405,7 +405,7 @@ def study_annotation_summary(dataset: str, version: str) -> Dict[str, object]:
             **base,
             "type": annotation_type,
             "available": False,
-            "reason": f"无法读取注释文件：{error}",
+            "reason": f"Unable to read annotation file: {error}",
         }
     if annotation_type == "labels":
         column = _pick_column(rows[0].keys(), ["label", "class", "subtype"]) if rows else None
@@ -508,7 +508,7 @@ def query_features(dataset: str, version: str, modalities: List[str], features: 
                 (matrix_id,),
             ).fetchone()
             if not matrix:
-                raise LookupError(f"矩阵尚未入库：{dataset} / {version} / {modality}")
+                raise LookupError(f"Matrix has not been ingested: {dataset} / {version} / {modality}")
             rows = []
             missing = []
             for feature in features:
