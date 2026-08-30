@@ -1,0 +1,79 @@
+"""Readers for the auxiliary metadata the official benchmark repository ships.
+
+Kept free of web-framework imports so the parsing stays unit-testable without
+the API stack installed.
+"""
+
+from __future__ import annotations
+
+import csv
+from pathlib import Path
+from typing import Dict, List, Optional
+
+# Columns of Auxiliary_Resource/Clinical_annotation/Clinical_Rec.csv that the
+# portal reports as clinical evidence, mapped to the label shown in the UI.
+CLINICAL_FIELDS = {
+    "days": "生存",
+    "status": "结局",
+    "age_at_initial_pathologic_diagnosis": "年龄",
+    "gender": "性别",
+    "pathologic_stage": "分期",
+}
+
+
+def cancer_full_names(readme: Path) -> Dict[str, str]:
+    """Read the cancer-type abbreviation table published in the README."""
+    if not readme.exists():
+        return {}
+    names: Dict[str, str] = {}
+    for line in readme.read_text(encoding="utf-8").splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) != 3 or not cells[0].isdigit():
+            continue
+        _, full_name, abbreviation = cells
+        if abbreviation:
+            names[abbreviation] = full_name
+    return names
+
+
+def clinical_coverage(clinical_csv: Path) -> Dict[str, Dict[str, object]]:
+    """Count the clinical records available per cancer type.
+
+    Coverage is uneven in the published table, so every study reports its own
+    record count instead of inheriting a repository-wide "clinical: yes".
+    """
+    if not clinical_csv.exists():
+        return {}
+    counts: Dict[str, Dict[str, int]] = {}
+    with clinical_csv.open("r", newline="", encoding="utf-8-sig") as handle:
+        for row in csv.DictReader(handle):
+            cancer = (row.get("label") or "").strip()
+            if not cancer:
+                continue
+            bucket = counts.setdefault(cancer, {"records": 0})
+            bucket["records"] += 1
+            for column in CLINICAL_FIELDS:
+                if (row.get(column) or "").strip():
+                    bucket[column] = bucket.get(column, 0) + 1
+    coverage: Dict[str, Dict[str, object]] = {}
+    for cancer, bucket in counts.items():
+        records = bucket["records"]
+        fields: List[str] = [
+            label
+            for column, label in CLINICAL_FIELDS.items()
+            # Ignore columns that are blank for nearly every sample of a cohort.
+            if bucket.get(column, 0) >= max(1, records // 2)
+        ]
+        coverage[cancer] = {"records": records, "fields": fields}
+    return coverage
+
+
+def label_summary(dataset_id: str, task: str) -> Optional[str]:
+    """The label semantics documented under "Benchmark Tasks" in the README."""
+    if task == "classification":
+        return "Cancer type" if dataset_id == "Pan-cancer" else "Molecular subtype"
+    if task == "clustering":
+        return None
+    return "Missing masks 30 / 50 / 70%"

@@ -239,19 +239,43 @@
 }
 
 .cancer-code {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
   color: #456a83;
+}
+
+.cancer-code strong {
   font-size: 10px;
   font-weight: 760;
 }
 
+.cancer-code small {
+  overflow: hidden;
+  color: #8b99a4;
+  font-size: 8px;
+  line-height: 1.35;
+}
+
 .study-coverage {
   display: grid;
+  min-width: 0;
   gap: 2px;
 }
 
 .study-coverage strong {
+  display: flex;
+  align-items: center;
+  gap: 3px;
   color: #3f6177;
   font-size: 9px;
+}
+
+.study-coverage strong i {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
 }
 
 .study-coverage small {
@@ -259,11 +283,11 @@
   font-size: 8px;
 }
 
-.study-coverage i {
+.study-coverage > b {
   width: fit-content;
   color: #9a712f;
   font-size: 7px;
-  font-style: normal;
+  font-weight: 700;
   text-transform: uppercase;
 }
 
@@ -506,6 +530,23 @@
   font-size: 15px;
   font-weight: 640;
   font-variant-numeric: tabular-nums;
+}
+
+.clinical-fields {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 14px 0 6px;
+  gap: 6px;
+}
+
+.clinical-fields b {
+  padding: 5px 10px;
+  border: 1px solid #cfe4f1;
+  border-radius: 3px;
+  color: var(--blue-dark);
+  background: #eef7fc;
+  font-size: 10px;
+  font-weight: 640;
 }
 
 .explore-actions {
@@ -841,7 +882,7 @@
   .collection-overview .cohort-scale { grid-column: 1 / -1; border-top: 1px solid var(--line); }
   .study-layout { grid-template-columns: 180px minmax(0, 1fr) 250px; }
   .study-table-head,
-  .study-row { grid-template-columns: minmax(140px, 1fr) 56px 88px 52px 76px 124px; }
+  .study-row { grid-template-columns: minmax(132px, 1fr) minmax(84px, 0.8fr) 80px 46px minmax(78px, 0.7fr) 40px 116px; }
   .study-coverage,
   .study-table-head span:nth-child(5) { display: none; }
   .download-workspace { grid-template-columns: 220px minmax(0, 1fr); }
@@ -1516,7 +1557,7 @@ a {
 .study-table-head,
 .study-row {
   display: grid;
-  grid-template-columns: minmax(150px, 1.2fr) 62px 96px 56px minmax(108px, 0.8fr) 76px 132px;
+  grid-template-columns: minmax(136px, 1fr) minmax(96px, 0.8fr) 84px 48px minmax(124px, 1fr) minmax(84px, 0.7fr) 42px 122px;
   align-items: center;
 }
 
@@ -1560,16 +1601,32 @@ a {
   box-shadow: inset 3px 0 var(--blue);
 }
 
-.study-annotation {
-  padding: 3px 7px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
+.study-label {
+  min-width: 0;
+  overflow: hidden;
   color: #56707f;
-  background: #f7f9fb;
   font-size: 9px;
-  font-weight: 640;
-  white-space: nowrap;
+  line-height: 1.4;
   cursor: help;
+}
+
+.study-clinical {
+  justify-self: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--blue-dark);
+  background: #e8f4fb;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  cursor: help;
+}
+
+.study-clinical.none {
+  color: #a9b6c0;
+  background: #f2f4f6;
 }
 
 .study-row-actions {
@@ -4733,9 +4790,9 @@ th span {
 .portal-header { grid-template-columns: auto minmax(330px, 1fr) auto; }
 .portal-header > nav { justify-content: center; gap: 18px; }
 .portal-header > nav button { padding: 0 18px; font-size: 14px; }
-.study-layout { grid-template-columns: 210px minmax(660px, 1fr) 280px; }
+.study-layout { grid-template-columns: 186px minmax(736px, 1fr) 252px; }
 .study-table-head,
-.study-row { grid-template-columns: minmax(150px, 1.2fr) 62px 96px 56px minmax(108px, 0.8fr) 76px 132px; }
+.study-row { grid-template-columns: minmax(136px, 1fr) minmax(96px, 0.8fr) 84px 48px minmax(124px, 1fr) minmax(84px, 0.7fr) 42px 122px; }
 .study-table-head span:nth-child(n + 2),
 .study-row > span:nth-child(n + 2) { justify-self: start; text-align: left; }
 .study-table-head span:last-child,
@@ -4749,7 +4806,7 @@ th span {
   .collection-overview .cohort-scale { grid-column: 1 / -1; border-top: 1px solid var(--line); }
   .study-layout { grid-template-columns: 180px minmax(0, 1fr) 250px; }
   .study-table-head,
-  .study-row { grid-template-columns: minmax(140px, 1fr) 56px 88px 52px 76px 124px; }
+  .study-row { grid-template-columns: minmax(132px, 1fr) minmax(84px, 0.8fr) 80px 46px minmax(78px, 0.7fr) 40px 116px; }
   .study-coverage,
   .study-table-head span:nth-child(5) { display: none; }
   .download-workspace { grid-template-columns: 220px minmax(0, 1fr); }

@@ -23,6 +23,7 @@ type View =
   | "jobs";
 type ResultTab = "heatmap" | "summary" | "distribution" | "correlation" | "samples" | "clinical" | "download";
 
+type ClinicalCoverage = { records: number; fields: string[] };
 type Dataset = {
   id: string;
   name: string;
@@ -31,6 +32,10 @@ type Dataset = {
   omics: string[];
   published_samples: number | null;
   annotation: "labels" | "survival" | null;
+  cancer: string;
+  cancer_name: string | null;
+  label_summary: string | null;
+  clinical: ClinicalCoverage | null;
 };
 type LabelClass = { label: string; count: number; share: number };
 type AnnotationSummary = {
@@ -319,15 +324,28 @@ function taskClass(task: Task) {
   return "task-" + task;
 }
 
-/** What the official dataset layout actually ships alongside the omics matrices. */
-function annotationSummary(dataset: Dataset) {
-  if (dataset.annotation === "labels") {
-    return { badge: "Labels", hint: "随矩阵发布分型标签文件，无独立临床表" };
+/** The label semantics the paper documents for this study's task. */
+function labelSummary(dataset: Dataset) {
+  if (dataset.label_summary) {
+    return { text: dataset.label_summary, hint: "随矩阵发布的标签文件，标注类型见论文任务定义" };
   }
-  if (dataset.annotation === "survival") {
-    return { badge: "Survival", hint: "无预设亚型标签，随矩阵发布生存记录" };
+  return { text: "无监督", hint: "聚类任务没有预设亚型标签，用 SIL 与生存差异评估" };
+}
+
+/** Clinical evidence available for the cohort, counted from the published table. */
+function clinicalSummary(dataset: Dataset) {
+  const survival = dataset.annotation === "survival";
+  const clinical = dataset.clinical;
+  if (!clinical?.records) {
+    return survival
+      ? { available: true, text: "有", hint: "随队列发布生存记录" }
+      : { available: false, text: "无", hint: "官方临床表未覆盖该癌种" };
   }
-  return { badge: "Masks", hint: "按缺失率生成评测掩码，无标签或临床文件" };
+  return {
+    available: true,
+    text: "有",
+    hint: `${clinical.records.toLocaleString()} 条临床记录：${clinical.fields.join(" · ")}`,
+  };
 }
 
 function StatusDot({ ok }: { ok: boolean }) {
@@ -661,7 +679,8 @@ function StudyBrowser({
             <span>任务</span>
             <span>样本</span>
             <span>组学 / 尺度</span>
-            <span>标注</span>
+            <span>标签简述</span>
+            <span>临床</span>
             <span>操作</span>
           </div>
           <div className="study-rows" role="list">
@@ -671,7 +690,8 @@ function StudyBrowser({
                   (matrix) => matrix.dataset === dataset.id,
                 ) ?? [];
               const isSelected = dataset.id === selectedDataset;
-              const annotation = annotationSummary(dataset);
+              const label = labelSummary(dataset);
+              const clinical = clinicalSummary(dataset);
               return (
                 <div
                   key={dataset.id}
@@ -689,7 +709,10 @@ function StudyBrowser({
                       <small>{dataset.name}</small>
                     </span>
                   </button>
-                  <span className="cancer-code">{cancerCode(dataset)}</span>
+                  <span className="cancer-code">
+                    <strong>{cancerCode(dataset)}</strong>
+                    {dataset.cancer_name && <small>{dataset.cancer_name}</small>}
+                  </span>
                   <span>
                     <b className={"task-badge " + taskClass(dataset.task)}>
                       {dataset.task}
@@ -699,12 +722,25 @@ function StudyBrowser({
                     {(dataset.published_samples ?? 0).toLocaleString()}
                   </span>
                   <span className="study-coverage">
-                    <strong>{dataset.omics.length} omics</strong>
+                    <strong>
+                      {dataset.omics.map((modality) => (
+                        <i key={modality} style={{ background: modalityColors[modality] }} title={modality} />
+                      ))}
+                      {dataset.omics.join(" · ")}
+                    </strong>
                     <small>{dataset.versions.join(" / ")}</small>
-                    <i className={matrices.length ? "indexed" : ""}>{matrices.length ? matrices.length + " local" : "download"}</i>
+                    <b className={matrices.length ? "indexed" : ""}>
+                      {matrices.length ? matrices.length + " local" : "download"}
+                    </b>
                   </span>
-                  <span className="study-annotation" title={annotation.hint}>
-                    {annotation.badge}
+                  <span className="study-label" title={label.hint}>
+                    {label.text}
+                  </span>
+                  <span
+                    className={clinical.available ? "study-clinical" : "study-clinical none"}
+                    title={clinical.hint}
+                  >
+                    {clinical.text}
                   </span>
                   <span className="study-row-actions">
                     <button className="primary" onClick={() => openStudy(dataset.id)}>
@@ -747,13 +783,17 @@ function StudyBrowser({
               <dd>{selected?.versions.join(" / ")}</dd>
             </div>
             <div>
-              <dt>标签 / 临床</dt>
+              <dt>标签简述</dt>
+              <dd>{selected ? labelSummary(selected).text : "—"}</dd>
+            </div>
+            <div>
+              <dt>临床</dt>
               <dd>
-                {selected?.task === "classification"
-                  ? "Labels"
-                  : selected?.task === "clustering"
-                    ? "Survival"
-                    : "Missing masks"}
+                {selected?.clinical?.records
+                  ? `${selected.clinical.records.toLocaleString()} 条 · ${selected.clinical.fields.join(" / ")}`
+                  : selected?.annotation === "survival"
+                    ? "生存记录"
+                    : "官方临床表未覆盖"}
               </dd>
             </div>
           </dl>
@@ -1015,7 +1055,9 @@ function StudyOverview({
           <h2>
             {annotation?.type === "survival"
               ? `${annotation.total?.toLocaleString()} 条生存记录`
-              : "该队列未随数据发布临床表"}
+              : study?.clinical?.records
+                ? `${study.clinical.records.toLocaleString()} 条临床记录`
+                : "官方临床表未覆盖该癌种"}
           </h2>
           {annotation?.type === "survival" ? (
             <>
@@ -1045,10 +1087,20 @@ function StudyOverview({
                 字段：{annotation.fields?.join(" · ") || "—"}。数值单位以官方 survival 文件为准。
               </p>
             </>
+          ) : study?.clinical?.records ? (
+            <>
+              <div className="clinical-fields">
+                {study.clinical.fields.map((field) => (
+                  <b key={field}>{field}</b>
+                ))}
+              </div>
+              <p className="chart-caption">
+                来自官方 Auxiliary_Resource 的 {study.cancer} 临床注释记录。逐样本字段可在知识库中按样本号检索。
+              </p>
+            </>
           ) : (
             <p>
-              分类与填补数据集只随矩阵发布标签或掩码文件，没有年龄、分期等临床字段；避免在界面上生成推测值。
-              需要外部临床注释可以在知识库中检索。
+              官方临床注释表按癌种发布，当前队列（{study?.cancer}）没有对应记录；界面不会为缺失字段生成推测值。
             </p>
           )}
           <button className="text-button" onClick={() => navigate({ view: "resources" })}>

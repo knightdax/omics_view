@@ -32,6 +32,7 @@ from .runners import (
     launch_benchmark,
     runtime_capabilities,
 )
+from .auxiliary import cancer_full_names, clinical_coverage, label_summary
 from .leaderboards import read_leaderboards
 from .settings import BENCHMARK_ROOT, DATABASE_PATH, LOGS_ROOT, RESULTS_ROOT, ensure_directories
 from .storage import (
@@ -128,17 +129,41 @@ def health() -> Dict[str, object]:
     }
 
 
-def _with_annotation(dataset: Dict[str, object]) -> Dict[str, object]:
-    """Tag each study with the annotation file the official layout actually ships."""
+def _cancer_of(dataset_id: str) -> str:
+    if dataset_id == "Pan-cancer":
+        return "Pan-cancer"
+    return dataset_id.removeprefix("GS-").removeprefix("Imp-")
+
+
+def _describe(
+    dataset: Dict[str, object],
+    full_names: Dict[str, str],
+    coverage: Dict[str, Dict[str, object]],
+) -> Dict[str, object]:
+    """Attach the annotation, cancer name and clinical evidence a study ships."""
+    dataset_id = str(dataset["id"])
+    task = str(dataset["task"])
     versions = dataset["versions"]  # type: ignore[index]
-    annotation = annotation_relative_path(str(dataset["id"]), str(versions[0]))
-    return {**dataset, "annotation": annotation[0] if annotation else None}
+    annotation = annotation_relative_path(dataset_id, str(versions[0]))
+    cancer = _cancer_of(dataset_id)
+    return {
+        **dataset,
+        "annotation": annotation[0] if annotation else None,
+        "cancer": cancer,
+        "cancer_name": full_names.get(cancer),
+        "label_summary": label_summary(dataset_id, task),
+        "clinical": coverage.get(cancer),
+    }
 
 
 @app.get("/api/catalog")
 def catalog() -> Dict[str, object]:
+    full_names = cancer_full_names(BENCHMARK_ROOT / "README.md")
+    coverage = clinical_coverage(
+        BENCHMARK_ROOT / "Auxiliary_Resource/Clinical_annotation/Clinical_Rec.csv"
+    )
     return {
-        "datasets": [_with_annotation(item) for item in DATASETS],
+        "datasets": [_describe(item, full_names, coverage) for item in DATASETS],
         "omics": OMICS,
         "versions": VERSIONS,
         "methods": METHODS,

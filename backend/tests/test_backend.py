@@ -6,7 +6,7 @@ import importlib.util
 import time
 from pathlib import Path
 
-from backend.app import database, leaderboards, runners, storage
+from backend.app import auxiliary, database, leaderboards, runners, storage
 from backend.app.catalog import ANALYSIS_TOOLS, DATASETS, METHODS, METRICS
 from backend.app.classification_worker import evaluate_predictions
 
@@ -257,6 +257,53 @@ class StorageTest(unittest.TestCase):
             self.assertEqual(imported["feature_count"], 300)
             self.assertEqual(database.matrix_status()[0]["feature_count"], 300)
             self.assertGreater(database.get_job(job["id"])["progress"], 0.48)
+
+
+class AuxiliaryTest(unittest.TestCase):
+    def test_cancer_names_come_from_the_published_abbreviation_table(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            readme = Path(temporary) / "README.md"
+            readme.write_text(
+                "| No. | Full Name | Abbreviation |\n"
+                "|-----|-----------|--------------|\n"
+                "| 1 | Breast Invasive Carcinoma | BRCA |\n"
+                "| 2 | Colon Adenocarcinoma | COAD |\n"
+                "\n| Category | Datasets |\n| Pan-cancer classification (1) | Pan-cancer |\n",
+                encoding="utf-8",
+            )
+            names = auxiliary.cancer_full_names(readme)
+            self.assertEqual(names["BRCA"], "Breast Invasive Carcinoma")
+            self.assertEqual(names["COAD"], "Colon Adenocarcinoma")
+            # Rows of other tables must not leak into the abbreviation map.
+            self.assertNotIn("Datasets", names)
+
+    def test_clinical_coverage_is_counted_per_cancer(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "Clinical_Rec.csv"
+            path.write_text(
+                "sample,status,days,age_at_initial_pathologic_diagnosis,gender,pathologic_stage,label\n"
+                "S1,0,426,66,MALE,III,BRCA\n"
+                "S2,1,120,54,FEMALE,II,BRCA\n"
+                "S3,0,,,FEMALE,,COAD\n",
+                encoding="utf-8",
+            )
+            coverage = auxiliary.clinical_coverage(path)
+            self.assertEqual(coverage["BRCA"]["records"], 2)
+            self.assertIn("生存", coverage["BRCA"]["fields"])
+            self.assertIn("分期", coverage["BRCA"]["fields"])
+            # COAD has a record but no follow-up or stage values to report.
+            self.assertEqual(coverage["COAD"]["records"], 1)
+            self.assertNotIn("生存", coverage["COAD"]["fields"])
+
+    def test_missing_auxiliary_files_degrade_quietly(self) -> None:
+        self.assertEqual(auxiliary.cancer_full_names(Path("/nonexistent/README.md")), {})
+        self.assertEqual(auxiliary.clinical_coverage(Path("/nonexistent/Clinical.csv")), {})
+
+    def test_label_summary_follows_the_documented_task_definitions(self) -> None:
+        self.assertEqual(auxiliary.label_summary("Pan-cancer", "classification"), "Cancer type")
+        self.assertEqual(auxiliary.label_summary("GS-BRCA", "classification"), "Molecular subtype")
+        self.assertIsNone(auxiliary.label_summary("LIHC", "clustering"))
+        self.assertIn("Missing masks", str(auxiliary.label_summary("Imp-BRCA", "imputation")))
 
 
 class LeaderboardTest(unittest.TestCase):
