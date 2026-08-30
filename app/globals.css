@@ -438,19 +438,28 @@
   border-top: 1px solid var(--line-soft);
 }
 
-.method-code a {
+.method-code a,
+.method-code .link-button {
   display: block;
+  width: 100%;
   margin-top: 3px;
+  padding: 0;
   overflow: hidden;
+  border: 0;
   color: var(--blue);
+  background: none;
   font-size: 10px;
   font-weight: 620;
+  text-align: left;
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.method-code a:hover { text-decoration: underline; }
+.method-code .link-button { cursor: pointer; }
+.method-code a:hover,
+.method-code .link-button:hover { text-decoration: underline; }
+.method-summary strong.muted { color: #8b99a4; font-weight: 620; }
 
 .class-distribution,
 .method-score-chart {

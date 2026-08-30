@@ -83,7 +83,8 @@ METHODS = {
         {"id": "KNN", "runtime": "python", "family": "classical", "code": _SHARED_IMPUTERS},
         {"id": "MICE", "runtime": "python", "family": "classical", "code": _SHARED_IMPUTERS},
         {"id": "SVD", "runtime": "python", "family": "matrix", "code": _SHARED_IMPUTERS},
-        {"id": "Spectral", "runtime": "python", "family": "matrix", "code": _SHARED_IMPUTERS},
+        # The published table abbreviates this method, so results lookups need the alias.
+        {"id": "Spectral", "runtime": "python", "family": "matrix", "code": _SHARED_IMPUTERS, "board": "SPEC"},
         {"id": "GAIN", "runtime": "python", "family": "deep", "code": f"{_IMPUTATION_CODE}/GAIN"},
         {"id": "GRAPE", "runtime": "python", "family": "graph", "code": f"{_IMPUTATION_CODE}/GRAPE"},
     ],

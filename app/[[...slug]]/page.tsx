@@ -65,7 +65,14 @@ type AnnotationSummary = {
   censored?: number;
   followUp?: { min: number; median: number; max: number; unit: string } | null;
 };
-type Method = { id: string; runtime: string; family: string; code?: string };
+type Method = {
+  id: string;
+  runtime: string;
+  family: string;
+  code?: string;
+  /** Column name in the published tables, when it differs from the id. */
+  board?: string;
+};
 type MatrixStatus = {
   dataset: string;
   version: string;
@@ -412,6 +419,43 @@ function StudyCombobox({
       )}
     </div>
   );
+}
+
+/** A method's best published score, so its entry can summarise the paper's tables. */
+function publishedHighlight(
+  boards: LeaderboardPayload | null,
+  task: Task,
+  method: Method | undefined,
+) {
+  if (!method || task === "clustering") return null;
+  const name = method.board ?? method.id;
+  const entries: { label: string; value: number }[] = [];
+  let metric = "";
+  if (task === "classification") {
+    const series = boards?.classification_series;
+    if (!series) return null;
+    metric = series.metrics[0];
+    for (const study of series.studies) {
+      const value = series.values[study]?.[metric]?.[name];
+      if (value !== undefined) entries.push({ label: study, value });
+    }
+  } else {
+    const series = boards?.imputation_series;
+    if (!series) return null;
+    metric = series.metrics[0];
+    for (const study of series.studies) {
+      for (const rate of series.rates) {
+        const value = series.values[study]?.[rate]?.[metric]?.[name];
+        if (value !== undefined) entries.push({ label: `${study} ${rate}`, value });
+      }
+    }
+  }
+  if (!entries.length) return null;
+  const lowerIsBetter = task === "imputation";
+  const best = entries.reduce((winner, item) =>
+    (lowerIsBetter ? item.value < winner.value : item.value > winner.value) ? item : winner,
+  );
+  return { metric, best, count: entries.length };
 }
 
 function methodGroup(method: Method) {
@@ -2238,6 +2282,7 @@ function BenchmarkCenter({
       ? method
       : visibleMethods[0]?.id ?? "";
   const selectedMethod = catalog?.methods[task].find((item) => item.id === effectiveMethod);
+  const methodHighlight = publishedHighlight(officialBoards, task, selectedMethod);
 
   const loadBoards = useCallback(() => {
     void api<LeaderboardPayload>("/api/leaderboards")
@@ -2451,8 +2496,29 @@ function BenchmarkCenter({
             <div className="method-summary">
               <div><span>Method</span><strong>{selectedMethod.id}</strong></div>
               <div><span>Type / runtime</span><strong>{methodGroup(selectedMethod)} · {selectedMethod.runtime}</strong></div>
-              <div><span>Applies to</span><strong>{taskDatasets.length} {task} studies</strong></div>
+              <div><span>适用 study</span><strong>全部 {taskDatasets.length} 个 {task} study</strong></div>
               <div><span>Metrics</span><strong>{catalog?.metrics[task].join(", ")}</strong></div>
+              <div className="method-code">
+                <span>官方结果</span>
+                {methodHighlight ? (
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() =>
+                      document
+                        .getElementById("official-results")
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                    }
+                  >
+                    {methodHighlight.metric} {methodHighlight.best.value.toFixed(3)}（
+                    {methodHighlight.best.label} 最好，共 {methodHighlight.count} 项）· Results ↓
+                  </button>
+                ) : (
+                  <strong className="muted">
+                    {task === "clustering" ? "论文未发布聚类排行榜" : "论文未发布该方法结果"}
+                  </strong>
+                )}
+              </div>
               {selectedMethod.code && catalog?.benchmarkRepo && (
                 <div className="method-code">
                   <span>Code</span>
@@ -2566,7 +2632,7 @@ function OfficialResults({
 
   if (task === "clustering") {
     return (
-      <section className="content-card official-results-card">
+      <section className="content-card official-results-card" id="official-results">
         <div className="card-heading">
           <div><span>OFFICIAL RESULTS</span><h2>论文基线结果</h2></div>
           <b>SIL · LPS</b>
@@ -2581,7 +2647,7 @@ function OfficialResults({
 
   if (!series) {
     return (
-      <section className="content-card official-results-card">
+      <section className="content-card official-results-card" id="official-results">
         <div className="card-heading">
           <div><span>OFFICIAL RESULTS</span><h2>论文基线结果</h2></div>
         </div>
@@ -2640,7 +2706,7 @@ function OfficialResults({
   );
 
   return (
-    <section className="content-card official-results-card">
+    <section className="content-card official-results-card" id="official-results">
       <div className="card-heading">
         <div>
           <span>OFFICIAL RESULTS</span>
