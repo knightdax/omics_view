@@ -328,6 +328,22 @@ class AuxiliaryTest(unittest.TestCase):
         self.assertEqual(auxiliary.resolve_label_codes(samples, ["0"], clinical), {})
 
 
+class MethodCodeTest(unittest.TestCase):
+    def test_every_method_points_at_its_official_implementation(self) -> None:
+        from backend.app.catalog import METHODS
+        from backend.app.settings import BENCHMARK_ROOT
+
+        if not BENCHMARK_ROOT.exists():
+            self.skipTest("official benchmark repository not initialised")
+        missing = [
+            (task, method["id"], method["code"])
+            for task, methods in METHODS.items()
+            for method in methods
+            if not (BENCHMARK_ROOT / method["code"]).exists()
+        ]
+        self.assertEqual(missing, [])
+
+
 class LeaderboardTest(unittest.TestCase):
     def test_published_tables_reshape_into_comparable_series(self) -> None:
         classification = leaderboards.classification_series({

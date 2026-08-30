@@ -63,7 +63,7 @@ type AnnotationSummary = {
   censored?: number;
   followUp?: { min: number; median: number; max: number; unit: string } | null;
 };
-type Method = { id: string; runtime: string; family: string };
+type Method = { id: string; runtime: string; family: string; code?: string };
 type MatrixStatus = {
   dataset: string;
   version: string;
@@ -95,6 +95,7 @@ type Catalog = {
   versions: string[];
   methods: Record<Task, Method[]>;
   metrics: Record<Task, string[]>;
+  benchmarkRepo?: string;
   analysis_tools: AnalysisTool[];
   matrices: MatrixStatus[];
   runtime: Runtime;
@@ -2304,6 +2305,18 @@ function BenchmarkCenter({
               <div><span>Type / runtime</span><strong>{methodGroup(selectedMethod)} · {selectedMethod.runtime}</strong></div>
               <div><span>Applies to</span><strong>{taskDatasets.length} {task} studies</strong></div>
               <div><span>Metrics</span><strong>{catalog?.metrics[task].join(", ")}</strong></div>
+              {selectedMethod.code && catalog?.benchmarkRepo && (
+                <div className="method-code">
+                  <span>Code</span>
+                  <a
+                    href={`${catalog.benchmarkRepo}/tree/main/${selectedMethod.code}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {selectedMethod.code.split("/").pop()} ↗
+                  </a>
+                </div>
+              )}
             </div>
           )}
           <p className="dependency-note">
@@ -2448,16 +2461,35 @@ function OfficialResults({
   const rates = task === "imputation" ? (series as NonNullable<ImputationSeries>).rates : [];
   const activeRate = rates.includes(rate) ? rate : rates[0];
 
-  const scores =
+  const scoresFor = (item: string) =>
     task === "classification"
-      ? (series as NonNullable<ClassificationSeries>).values[activeStudy]?.[activeMetric] ?? {}
-      : (series as NonNullable<ImputationSeries>).values[activeStudy]?.[activeRate]?.[activeMetric] ?? {};
+      ? (series as NonNullable<ClassificationSeries>).values[item]?.[activeMetric] ?? {}
+      : (series as NonNullable<ImputationSeries>).values[item]?.[activeRate]?.[activeMetric] ?? {};
+  const scores = scoresFor(activeStudy);
   const entries = Object.entries(scores);
   // Lower is better for imputation error metrics, higher is better for classification.
   const lowerIsBetter = task === "imputation";
-  const ranked = [...entries].sort((a, b) => (lowerIsBetter ? a[1] - b[1] : b[1] - a[1]));
+  const rank = (a: number, b: number) => (lowerIsBetter ? a - b : b - a);
+  const ranked = [...entries].sort((a, b) => rank(a[1], b[1]));
   const best = ranked[0];
   const maxValue = Math.max(...entries.map(([, value]) => value), 0.0001);
+
+  // Same metric across every study, so a method can be judged beyond the selected one.
+  const matrix = studies.map((item) => ({ study: item, scores: scoresFor(item) }));
+  const methodRows = series.methods
+    .filter((method) => matrix.some((column) => method in column.scores))
+    .sort((a, b) => {
+      const order = ranked.findIndex.bind(ranked);
+      const indexA = order(([method]) => method === a);
+      const indexB = order(([method]) => method === b);
+      return (indexA < 0 ? Infinity : indexA) - (indexB < 0 ? Infinity : indexB);
+    });
+  const bestPerStudy = new Map(
+    matrix.map(({ study: item, scores: column }) => {
+      const values = Object.values(column);
+      return [item, values.length ? values.sort(rank)[0] : undefined];
+    }),
+  );
 
   return (
     <section className="content-card official-results-card">
@@ -2512,7 +2544,49 @@ function OfficialResults({
             （{lowerIsBetter ? "越低越好" : "越高越好"}，最优为 {best?.[0]} {best?.[1].toFixed(3)}）。
             来源：{boards?.source ?? "官方 benchmark 仓库"}。
           </p>
+          <div className="matrix-heading">
+            <h3>各方法 × study 的 {activeMetric}</h3>
+            <span>每列最优已加粗</span>
+          </div>
+          <div className="score-matrix-scroll">
+            <table className="score-matrix">
+              <thead>
+                <tr>
+                  <th scope="col">方法</th>
+                  {matrix.map(({ study: item }) => (
+                    <th key={item} scope="col" className={item === activeStudy ? "active" : ""}>
+                      {item}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {methodRows.map((method) => (
+                  <tr key={method}>
+                    <th scope="row">{method}</th>
+                    {matrix.map(({ study: item, scores: column }) => {
+                      const value = column[method];
+                      return (
+                        <td
+                          key={item}
+                          className={[
+                            item === activeStudy ? "active" : "",
+                            value !== undefined && value === bestPerStudy.get(item) ? "best" : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" ")}
+                        >
+                          {value === undefined ? "—" : value.toFixed(3)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
+
       ) : (
         <p className="section-footnote">该组合在论文排行榜中没有对应数值。</p>
       )}

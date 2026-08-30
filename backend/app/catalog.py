@@ -48,37 +48,48 @@ DATASETS = [
 
 DATASET_BY_ID = {item["id"]: item for item in DATASETS}
 
+# Where each baseline lives in the official benchmark repository, so the portal
+# can send users to the implementation behind a published number.
+_CLASSIFICATION_CODE = "Baseline_and_Metric/Classification/Baselines/Python"
+_CLUSTERING_CODE = "Baseline_and_Metric/Clustering/Baselines"
+_IMPUTATION_CODE = "Baseline_and_Metric/Imputation"
+# The four classical classifiers share one script, as do the classical imputers.
+_SHARED_CLASSIFIERS = f"{_CLASSIFICATION_CODE}/XGBoost_SVM_RF_LR"
+_SHARED_IMPUTERS = f"{_IMPUTATION_CODE}/run_classical_impute.py"
+
 METHODS = {
     "classification": [
-        {"id": "XGBoost", "runtime": "python", "family": "classical"},
-        {"id": "SVM", "runtime": "python", "family": "classical"},
-        {"id": "RF", "runtime": "python", "family": "classical"},
-        {"id": "LR", "runtime": "python", "family": "classical"},
-        {"id": "DeepCC", "runtime": "r", "family": "deep"},
-        {"id": "DCAP", "runtime": "python+r", "family": "deep"},
-        {"id": "MAUI", "runtime": "python", "family": "deep"},
-        {"id": "XOmiVAE", "runtime": "python", "family": "deep"},
-        {"id": "CustOmics", "runtime": "python", "family": "deep"},
+        {"id": "XGBoost", "runtime": "python", "family": "classical", "code": _SHARED_CLASSIFIERS},
+        {"id": "SVM", "runtime": "python", "family": "classical", "code": _SHARED_CLASSIFIERS},
+        {"id": "RF", "runtime": "python", "family": "classical", "code": _SHARED_CLASSIFIERS},
+        {"id": "LR", "runtime": "python", "family": "classical", "code": _SHARED_CLASSIFIERS},
+        {"id": "DeepCC", "runtime": "r", "family": "deep", "code": f"{_CLASSIFICATION_CODE}/DeepCC"},
+        {"id": "DCAP", "runtime": "python+r", "family": "deep", "code": f"{_CLASSIFICATION_CODE}/DCAP"},
+        {"id": "MAUI", "runtime": "python", "family": "deep", "code": f"{_CLASSIFICATION_CODE}/MAUI"},
+        {"id": "XOmiVAE", "runtime": "python", "family": "deep", "code": f"{_CLASSIFICATION_CODE}/XOmiVAE"},
+        {"id": "CustOmics", "runtime": "python", "family": "deep", "code": f"{_CLASSIFICATION_CODE}/CustOmics"},
     ],
     "clustering": [
-        {"id": "SNF", "runtime": "r", "family": "similarity"},
-        {"id": "NEMO", "runtime": "r", "family": "similarity"},
-        {"id": "CIMLR", "runtime": "python", "family": "similarity"},
-        {"id": "iClusterBayes", "runtime": "r", "family": "latent"},
-        {"id": "moCluster", "runtime": "r", "family": "latent"},
-        {"id": "SubtypeGAN", "runtime": "python", "family": "deep"},
-        {"id": "MCluster-VAEs", "runtime": "python", "family": "deep"},
+        {"id": "SNF", "runtime": "r", "family": "similarity", "code": f"{_CLUSTERING_CODE}/R/SNF"},
+        {"id": "NEMO", "runtime": "r", "family": "similarity", "code": f"{_CLUSTERING_CODE}/R/NEMO"},
+        {"id": "CIMLR", "runtime": "python", "family": "similarity", "code": f"{_CLUSTERING_CODE}/Python/CIMLR"},
+        {"id": "iClusterBayes", "runtime": "r", "family": "latent", "code": f"{_CLUSTERING_CODE}/R/iClusterBayes"},
+        {"id": "moCluster", "runtime": "r", "family": "latent", "code": f"{_CLUSTERING_CODE}/R/moCluster"},
+        {"id": "SubtypeGAN", "runtime": "python", "family": "deep", "code": f"{_CLUSTERING_CODE}/Python/Subtype-GAN"},
+        {"id": "MCluster-VAEs", "runtime": "python", "family": "deep", "code": f"{_CLUSTERING_CODE}/Python/MCluster-VAEs"},
     ],
     "imputation": [
-        {"id": "Mean", "runtime": "python", "family": "classical"},
-        {"id": "KNN", "runtime": "python", "family": "classical"},
-        {"id": "MICE", "runtime": "python", "family": "classical"},
-        {"id": "SVD", "runtime": "python", "family": "matrix"},
-        {"id": "Spectral", "runtime": "python", "family": "matrix"},
-        {"id": "GAIN", "runtime": "python", "family": "deep"},
-        {"id": "GRAPE", "runtime": "python", "family": "graph"},
+        {"id": "Mean", "runtime": "python", "family": "classical", "code": _SHARED_IMPUTERS},
+        {"id": "KNN", "runtime": "python", "family": "classical", "code": _SHARED_IMPUTERS},
+        {"id": "MICE", "runtime": "python", "family": "classical", "code": _SHARED_IMPUTERS},
+        {"id": "SVD", "runtime": "python", "family": "matrix", "code": _SHARED_IMPUTERS},
+        {"id": "Spectral", "runtime": "python", "family": "matrix", "code": _SHARED_IMPUTERS},
+        {"id": "GAIN", "runtime": "python", "family": "deep", "code": f"{_IMPUTATION_CODE}/GAIN"},
+        {"id": "GRAPE", "runtime": "python", "family": "graph", "code": f"{_IMPUTATION_CODE}/GRAPE"},
     ],
 }
+
+BENCHMARK_REPO = "https://github.com/chenzRG/Cancer-Multi-Omics-Benchmark"
 
 METRICS = {
     "classification": ["PREC", "RE", "F1", "NMI", "ARI"],

@@ -430,6 +430,28 @@
 .method-summary span { color: #85939c; font-size: 8px; }
 .method-summary strong { margin-top: 3px; color: #365a71; font-size: 10px; }
 
+/* The code link sits on its own row, so the two-column border rules stop here. */
+.method-summary > div.method-code {
+  grid-column: 1 / -1;
+  border-right: 0;
+  border-bottom: 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.method-code a {
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--blue);
+  font-size: 10px;
+  font-weight: 620;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.method-code a:hover { text-decoration: underline; }
+
 .class-distribution,
 .method-score-chart {
   display: grid;
@@ -523,6 +545,76 @@
   color: #8593a0;
   font-size: 10px;
   line-height: 1.65;
+}
+
+.matrix-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 18px 0 8px;
+  padding-top: 14px;
+  border-top: 1px solid #edf1f4;
+  gap: 12px;
+}
+
+.matrix-heading h3 {
+  margin: 0;
+  color: #26465e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.matrix-heading span {
+  color: #9aa7b1;
+  font-size: 10px;
+}
+
+.score-matrix-scroll {
+  overflow-x: auto;
+}
+
+.score-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-matrix th,
+.score-matrix td {
+  padding: 5px 10px;
+  border-bottom: 1px solid #f1f4f7;
+  font-size: 11px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.score-matrix thead th {
+  border-bottom: 1px solid #e3e9ee;
+  color: #8593a0;
+  font-weight: 620;
+}
+
+.score-matrix th[scope="row"],
+.score-matrix thead th:first-child {
+  text-align: left;
+}
+
+.score-matrix th[scope="row"] {
+  color: #4d6473;
+  font-weight: 620;
+}
+
+.score-matrix td {
+  color: #5c6f7c;
+}
+
+.score-matrix .active {
+  background: #f7fafc;
+}
+
+.score-matrix td.best {
+  color: #2f9d83;
+  font-weight: 700;
 }
 
 .clinical-stats {

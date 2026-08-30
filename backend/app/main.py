@@ -12,7 +12,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from .catalog import ANALYSIS_TOOLS, DATASETS, METHODS, METRICS, OMICS, VERSIONS
+from .catalog import (
+    ANALYSIS_TOOLS,
+    BENCHMARK_REPO,
+    DATASETS,
+    METHODS,
+    METRICS,
+    OMICS,
+    VERSIONS,
+)
 from .database import (
     create_job,
     get_job,
@@ -168,6 +176,7 @@ def catalog() -> Dict[str, object]:
         "versions": VERSIONS,
         "methods": METHODS,
         "metrics": METRICS,
+        "benchmarkRepo": BENCHMARK_REPO,
         "analysis_tools": ANALYSIS_TOOLS,
         "matrices": matrix_status(),
         "runtime": runtime_capabilities(),

@@ -88,6 +88,8 @@ docker compose -f docker-compose.production.yml up -d --build
 
 论文发布的基线结果只从这个仓库的 `README.md` 读取，不在本项目里另存一份副本。仓库未初始化时，Benchmark 页会给出直接的初始化入口而不是空白区块。
 
+Benchmark 页的每个方法都链到它在该仓库中的实现目录，`backend/tests` 会校验这些路径确实存在，避免仓库改版后留下死链。
+
 ## 数据入库
 
 在“数据管理”操作，既可以入库当前选择，也可以补齐某个研究的全部版本和组学。命令行方式：
