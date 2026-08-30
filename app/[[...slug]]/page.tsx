@@ -3,7 +3,9 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type ReactNode,
@@ -285,6 +287,131 @@ function routePath({ view, study, task }: Route): string {
 function cancerCode(dataset: Dataset) {
   if (dataset.id === "Pan-cancer") return "Pan-cancer";
   return dataset.id.replace(/^GS-/, "").replace(/^Imp-/, "");
+}
+
+/** Study picker that can be typed into, since study ids are what users recall. */
+function StudyCombobox({
+  label,
+  studies,
+  value,
+  onChange,
+}: {
+  label: string;
+  studies: Dataset[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  // A null query means closed; "" means open with nothing typed yet.
+  const [query, setQuery] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState(0);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const open = query !== null;
+  const selected = studies.find((item) => item.id === value);
+
+  const matches = useMemo(() => {
+    const needle = (query ?? "").trim().toLowerCase();
+    if (!needle) return studies;
+    return studies.filter((item) =>
+      [item.id, item.name, item.cancer, item.cancer_name].some((field) =>
+        field?.toLowerCase().includes(needle),
+      ),
+    );
+  }, [query, studies]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!boxRef.current?.contains(event.target as Node)) setQuery(null);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [open]);
+
+  function pick(item: Dataset) {
+    onChange(item.id);
+    setQuery(null);
+  }
+
+  function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!open) {
+        setQuery("");
+        setHighlight(0);
+        return;
+      }
+      setHighlight((current) => {
+        const total = Math.max(matches.length, 1);
+        return (current + (event.key === "ArrowDown" ? 1 : -1) + total) % total;
+      });
+    } else if (event.key === "Enter" && open && matches[highlight]) {
+      event.preventDefault();
+      pick(matches[highlight]);
+    } else if (event.key === "Escape" && open) {
+      event.preventDefault();
+      setQuery(null);
+    }
+  }
+
+  return (
+    <div className="combobox" ref={boxRef}>
+      <label htmlFor={listId + "-input"}>{label}</label>
+      <input
+        id={listId + "-input"}
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        autoComplete="off"
+        placeholder="搜索 study，如 GS-BRCA"
+        value={open ? (query ?? "") : selected ? `${selected.id} · ${selected.name}` : ""}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setHighlight(0);
+        }}
+        // Picking a study keeps focus, so reopening relies on the click too.
+        onFocus={(event) => {
+          setQuery("");
+          setHighlight(0);
+          event.target.select();
+        }}
+        onClick={(event) => {
+          if (open) return;
+          setQuery("");
+          setHighlight(0);
+          event.currentTarget.select();
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {open && (
+        <ul className="combobox-list" id={listId} role="listbox">
+          {matches.length ? (
+            matches.map((item, index) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={item.id === value}
+                  className={index === highlight ? "highlight" : ""}
+                  onMouseEnter={() => setHighlight(index)}
+                  // Blur would close the list before a click could land.
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => pick(item)}
+                >
+                  <strong>{item.id}</strong>
+                  <span>{item.name}</span>
+                  <small>{item.cancer_name ?? item.cancer}</small>
+                </button>
+              </li>
+            ))
+          ) : (
+            <li className="combobox-empty">没有匹配的 study</li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 function methodGroup(method: Method) {
@@ -2214,14 +2341,12 @@ function BenchmarkCenter({
             <div><span>EXPERIMENT SETUP</span><h2>实验配置</h2></div>
           </div>
           <div className="form-grid">
-            <label>
-              <span>研究数据</span>
-              <select value={effectiveDataset} onChange={(event) => setSelectedDataset(event.target.value)}>
-                {taskDatasets.map((item) => (
-                  <option key={item.id} value={item.id}>{item.id} · {item.name}</option>
-                ))}
-              </select>
-            </label>
+            <StudyCombobox
+              label="研究数据"
+              studies={taskDatasets}
+              value={effectiveDataset}
+              onChange={setSelectedDataset}
+            />
             <label>
               <span>数据版本</span>
               <select value={effectiveVersion} onChange={(event) => setVersion(event.target.value)}>
@@ -2254,7 +2379,10 @@ function BenchmarkCenter({
             )}
           </div>
           <div className="run-recap">
-            <span><small>STUDY · CANCER</small><strong>{effectiveDataset} · {selected ? cancerCode(selected) : "—"}</strong></span>
+            <span title={selected?.cancer_name ?? undefined}>
+              <small>STUDY · CANCER</small>
+              <strong>{effectiveDataset} · {selected ? cancerCode(selected) : "—"}</strong>
+            </span>
             <span><small>METHOD</small><strong>{effectiveMethod}</strong></span>
             <span><small>METRICS</small><strong>{catalog?.metrics[task].join(" · ")}</strong></span>
           </div>
