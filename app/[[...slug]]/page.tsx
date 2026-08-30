@@ -998,10 +998,16 @@ function StudyOverview({
               </p>
             </>
           ) : (
-            <p>{annotationError || annotation?.reason || "正在读取标签文件…"}</p>
+            <p>
+              {annotationError ||
+                annotation?.reason ||
+                (annotation?.type === "survival"
+                  ? "该任务不提供预设亚型标签，聚类结果用 SIL 与生存差异评估。"
+                  : "正在读取标签文件…")}
+            </p>
           )}
           <button className="text-button" onClick={() => navigate({ view: "query", study: study?.id })}>
-            Explore labels and samples →
+            {annotation?.type === "labels" ? "Explore labels and samples →" : "Explore samples →"}
           </button>
         </section>
         <section className="content-card evidence-card">
