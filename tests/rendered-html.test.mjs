@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-async function render() {
+async function render(path = "/") {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
   const { default: worker } = await import(workerUrl.href);
   return worker.fetch(
-    new Request("http://localhost/", { headers: { accept: "text/html" } }),
+    new Request(`http://localhost${path}`, { headers: { accept: "text/html" } }),
     { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } },
     { waitUntil() {}, passThroughOnException() {} },
   );
@@ -27,8 +27,16 @@ test("renders the local multi-omics portal", async () => {
   assert.doesNotMatch(html, /这个版本不再生成任何演示数字|查询会直接读取论文作者发布的 CSV/);
 });
 
+test("deep links render the portal instead of a 404", async () => {
+  for (const path of ["/studies", "/studies/GS-BRCA", "/benchmark/classification", "/download"]) {
+    const response = await render(path);
+    assert.equal(response.status, 200, `${path} should render`);
+    assert.match(await response.text(), /MLOmics Portal/);
+  }
+});
+
 test("frontend targets the local Python API", async () => {
-  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const page = await readFile(new URL("../app/[[...slug]]/page.tsx", import.meta.url), "utf8");
   assert.match(page, /NEXT_PUBLIC_MLOMICS_API/);
   assert.match(page, /http:\/\/127\.0\.0\.1:8000/);
   assert.match(page, /\/api\/data\/ingest/);
@@ -46,5 +54,16 @@ test("frontend targets the local Python API", async () => {
   assert.match(page, /临床 \/ 标签/);
   assert.match(page, /downloadResult/);
   assert.match(page, /DownloadCenter/);
+  assert.match(page, /\/api\/studies\//);
+  assert.match(page, /classification_series/);
   assert.doesNotMatch(page, /Math\.random|mock|demo data/i);
+});
+
+test("routes map onto the paths the portal advertises", async () => {
+  const page = await readFile(new URL("../app/[[...slug]]/page.tsx", import.meta.url), "utf8");
+  for (const path of ["/studies/", "/benchmark/", "/download", "/runs"]) {
+    assert.match(page, new RegExp(path.replace(/\//g, "\\/")));
+  }
+  assert.match(page, /popstate/);
+  assert.match(page, /pushState/);
 });

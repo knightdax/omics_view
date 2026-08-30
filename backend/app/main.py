@@ -5,7 +5,7 @@ import mimetypes
 import os
 import threading
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -32,13 +32,16 @@ from .runners import (
     launch_benchmark,
     runtime_capabilities,
 )
+from .leaderboards import read_leaderboards
 from .settings import BENCHMARK_ROOT, DATABASE_PATH, LOGS_ROOT, RESULTS_ROOT, ensure_directories
 from .storage import (
+    annotation_relative_path,
     download_matrix_file,
     ingest_matrix,
     list_download_files,
     query_features,
     search_features,
+    study_annotation_summary,
 )
 
 _ingest_queue_lock = threading.Lock()
@@ -125,10 +128,17 @@ def health() -> Dict[str, object]:
     }
 
 
+def _with_annotation(dataset: Dict[str, object]) -> Dict[str, object]:
+    """Tag each study with the annotation file the official layout actually ships."""
+    versions = dataset["versions"]  # type: ignore[index]
+    annotation = annotation_relative_path(str(dataset["id"]), str(versions[0]))
+    return {**dataset, "annotation": annotation[0] if annotation else None}
+
+
 @app.get("/api/catalog")
 def catalog() -> Dict[str, object]:
     return {
-        "datasets": DATASETS,
+        "datasets": [_with_annotation(item) for item in DATASETS],
         "omics": OMICS,
         "versions": VERSIONS,
         "methods": METHODS,
@@ -137,6 +147,14 @@ def catalog() -> Dict[str, object]:
         "matrices": matrix_status(),
         "runtime": runtime_capabilities(),
     }
+
+
+@app.get("/api/studies/{dataset}/annotations")
+def study_annotations(dataset: str, version: str = "Top") -> Dict[str, object]:
+    try:
+        return study_annotation_summary(dataset, version)
+    except KeyError as error:
+        raise HTTPException(404, str(error)) from error
 
 
 @app.get("/api/data/files")
@@ -388,34 +406,7 @@ def knowledge_search(
 
 @app.get("/api/leaderboards")
 def leaderboards() -> Dict[str, object]:
-    readme = BENCHMARK_ROOT / "README.md"
-    if not readme.exists():
-        return {"classification": None, "imputation": None, "message": "初始化官方基准仓库后读取论文排行榜"}
-
-    lines = readme.read_text(encoding="utf-8").splitlines()
-
-    def table_after(marker: str) -> Optional[Dict[str, object]]:
-        start = next((index for index, line in enumerate(lines) if marker in line), -1)
-        if start < 0:
-            return None
-        table_start = next((index for index in range(start, len(lines)) if lines[index].startswith("| Method") or lines[index].startswith("| Data")), -1)
-        if table_start < 0:
-            return None
-        table_lines = []
-        for line in lines[table_start:]:
-            if not line.startswith("|"):
-                break
-            table_lines.append(line)
-        if len(table_lines) < 3:
-            return None
-        parse = lambda line: [cell.strip() for cell in line.strip("|").split("|")]
-        return {"columns": parse(table_lines[0]), "rows": [parse(line) for line in table_lines[2:]]}
-
-    return {
-        "classification": table_after("Classification results"),
-        "imputation": table_after("Imputation results"),
-        "source": "Cancer-Multi-Omics-Benchmark/README.md",
-    }
+    return read_leaderboards(BENCHMARK_ROOT / "README.md")
 
 
 @app.get("/api/jobs")

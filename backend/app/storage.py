@@ -221,6 +221,144 @@ def ingest_annotations(dataset: str, version: str) -> None:
         connection.commit()
 
 
+def _annotation_rows(
+    dataset: str, version: str, annotation_type: str, relative_path: str
+) -> Tuple[List[Dict[str, str]], str, bool]:
+    """Return annotation records, preferring the local cache over a fresh download."""
+    with connect() as connection:
+        cached = connection.execute(
+            "SELECT payload_json, source_url FROM annotations WHERE dataset = ? AND version = ? AND annotation_type = ?",
+            (dataset, version, annotation_type),
+        ).fetchone()
+    if cached:
+        return json.loads(cached["payload_json"]), cached["source_url"], True
+    csv_path, url = _download(relative_path)
+    with csv_path.open("r", newline="", encoding="utf-8-sig") as handle:
+        rows = list(csv.DictReader(handle))
+    with connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO annotations(dataset, version, annotation_type, source_url, payload_json, imported_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(dataset, version, annotation_type) DO UPDATE SET
+                source_url=excluded.source_url, payload_json=excluded.payload_json, imported_at=excluded.imported_at
+            """,
+            (dataset, version, annotation_type, url, json.dumps(rows, ensure_ascii=False), utc_now()),
+        )
+        connection.commit()
+    return rows, url, False
+
+
+def _pick_column(fieldnames: Iterable[str], candidates: Iterable[str]) -> Optional[str]:
+    lowered = {name.lower().strip(): name for name in fieldnames}
+    for candidate in candidates:
+        if candidate in lowered:
+            return lowered[candidate]
+    for key, name in lowered.items():
+        if any(candidate in key for candidate in candidates):
+            return name
+    return None
+
+
+def _summarise_labels(rows: List[Dict[str, str]]) -> Dict[str, object]:
+    if not rows:
+        return {"total": 0, "classes": []}
+    column = _pick_column(rows[0].keys(), ["label", "class", "subtype"]) or next(iter(rows[0]))
+    counts: Dict[str, int] = {}
+    for row in rows:
+        value = (row.get(column) or "").strip()
+        counts[value or "未标注"] = counts.get(value or "未标注", 0) + 1
+
+    def sort_key(item: Tuple[str, int]) -> Tuple[int, float, str]:
+        try:
+            return (0, float(item[0]), "")
+        except ValueError:
+            return (1, 0.0, item[0])
+
+    total = sum(counts.values())
+    classes = [
+        {
+            "label": label,
+            "count": count,
+            "share": round(count / total, 4) if total else 0.0,
+        }
+        for label, count in sorted(counts.items(), key=sort_key)
+    ]
+    return {"total": total, "column": column, "classes": classes}
+
+
+def _summarise_survival(rows: List[Dict[str, str]]) -> Dict[str, object]:
+    if not rows:
+        return {"total": 0, "fields": []}
+    fields = list(rows[0].keys())
+    status_column = _pick_column(fields, ["status", "event", "vital", "death"])
+    time_column = _pick_column(fields, ["time", "days", "months", "survival", "followup", "follow_up"])
+    events = 0
+    censored = 0
+    if status_column:
+        for row in rows:
+            raw = (row.get(status_column) or "").strip().lower()
+            if raw in {"1", "1.0", "dead", "deceased", "yes", "true", "event"}:
+                events += 1
+            elif raw in {"0", "0.0", "alive", "living", "no", "false", "censored"}:
+                censored += 1
+    times: List[float] = []
+    if time_column:
+        for row in rows:
+            try:
+                value = float((row.get(time_column) or "").strip())
+            except ValueError:
+                continue
+            if math.isfinite(value) and value >= 0:
+                times.append(value)
+    times.sort()
+    follow_up = None
+    if times:
+        middle = len(times) // 2
+        follow_up = {
+            "min": times[0],
+            "median": times[middle] if len(times) % 2 else (times[middle - 1] + times[middle]) / 2,
+            "max": times[-1],
+            "unit": time_column,
+        }
+    return {
+        "total": len(rows),
+        "fields": fields,
+        "statusColumn": status_column,
+        "timeColumn": time_column,
+        "events": events,
+        "censored": censored,
+        "followUp": follow_up,
+    }
+
+
+def study_annotation_summary(dataset: str, version: str) -> Dict[str, object]:
+    """Summarise a study's labels or survival records for the study overview page."""
+    info = dataset_or_error(dataset)
+    resolved = version if version in info["versions"] else info["versions"][0]
+    annotation = annotation_relative_path(dataset, resolved)
+    base = {"dataset": dataset, "version": resolved, "task": info["task"]}
+    if not annotation:
+        return {
+            **base,
+            "type": None,
+            "available": False,
+            "reason": "填补任务的数据集不提供标签文件；评测使用按缺失率生成的掩码。",
+        }
+    annotation_type, relative_path = annotation
+    try:
+        rows, url, cached = _annotation_rows(dataset, resolved, annotation_type, relative_path)
+    except OSError as error:
+        return {
+            **base,
+            "type": annotation_type,
+            "available": False,
+            "reason": f"无法读取注释文件：{error}",
+        }
+    summary = _summarise_labels(rows) if annotation_type == "labels" else _summarise_survival(rows)
+    return {**base, "type": annotation_type, "available": True, "cached": cached, "sourceUrl": url, **summary}
+
+
 def list_download_files() -> List[Dict[str, object]]:
     """Describe every published matrix without downloading it first."""
     published_top_features = {"mRNA": 5000, "miRNA": 200, "CNV": 5000, "Methy": 5000}

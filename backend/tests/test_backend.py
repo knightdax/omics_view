@@ -6,7 +6,7 @@ import importlib.util
 import time
 from pathlib import Path
 
-from backend.app import database, runners, storage
+from backend.app import database, leaderboards, runners, storage
 from backend.app.catalog import ANALYSIS_TOOLS, DATASETS, METHODS, METRICS
 from backend.app.classification_worker import evaluate_predictions
 
@@ -183,6 +183,58 @@ class StorageTest(unittest.TestCase):
             self.assertEqual(result["matrices"][0]["rows"][1]["values"], [0.5, None])
             self.assertEqual(result["annotations"]["type"], "labels")
 
+    def test_label_distribution_summarises_every_class(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database.DATABASE_PATH = root / "mlomics.sqlite3"
+            storage.RAW_DATA_ROOT = root / "raw" / "Main_Dataset"
+            folder = storage.RAW_DATA_ROOT / "Classification_datasets/GS-BRCA/Top"
+            folder.mkdir(parents=True)
+            (folder / "BRCA_label_num.csv").write_text(
+                "Label\n0\n0\n1\n2\n2\n2\n", encoding="utf-8"
+            )
+            database.initialize_database()
+
+            summary = storage.study_annotation_summary("GS-BRCA", "Top")
+            self.assertEqual(summary["type"], "labels")
+            self.assertTrue(summary["available"])
+            self.assertEqual(summary["total"], 6)
+            self.assertEqual(
+                [(item["label"], item["count"]) for item in summary["classes"]],
+                [("0", 2), ("1", 1), ("2", 3)],
+            )
+            self.assertAlmostEqual(summary["classes"][2]["share"], 0.5)
+
+    def test_survival_summary_splits_events_and_follow_up(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database.DATABASE_PATH = root / "mlomics.sqlite3"
+            storage.RAW_DATA_ROOT = root / "raw" / "Main_Dataset"
+            folder = storage.RAW_DATA_ROOT / "Clustering_datasets/ACC/Top"
+            folder.mkdir(parents=True)
+            (folder / "survival_ACC.csv").write_text(
+                "PatientID,Survival,Death\nP1,10,1\nP2,20,0\nP3,30,1\n", encoding="utf-8"
+            )
+            database.initialize_database()
+
+            summary = storage.study_annotation_summary("ACC", "Top")
+            self.assertEqual(summary["type"], "survival")
+            self.assertEqual(summary["total"], 3)
+            self.assertEqual(summary["events"], 2)
+            self.assertEqual(summary["censored"], 1)
+            self.assertEqual(summary["followUp"]["median"], 20)
+
+    def test_imputation_studies_report_no_annotation_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database.DATABASE_PATH = root / "mlomics.sqlite3"
+            storage.RAW_DATA_ROOT = root / "raw" / "Main_Dataset"
+            database.initialize_database()
+
+            summary = storage.study_annotation_summary("Imp-BRCA", "Top")
+            self.assertIsNone(summary["type"])
+            self.assertFalse(summary["available"])
+
     def test_large_ingest_can_publish_progress_without_self_locking(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -205,6 +257,34 @@ class StorageTest(unittest.TestCase):
             self.assertEqual(imported["feature_count"], 300)
             self.assertEqual(database.matrix_status()[0]["feature_count"], 300)
             self.assertGreater(database.get_job(job["id"])["progress"], 0.48)
+
+
+class LeaderboardTest(unittest.TestCase):
+    def test_published_tables_reshape_into_comparable_series(self) -> None:
+        classification = leaderboards.classification_series({
+            "columns": ["Method", "GS-BRCA PREC", "GS-BRCA NMI", "GS-COAD PREC", "GS-COAD NMI"],
+            "rows": [["SNF", "0.644", "0.523", "0.625", "0.534"], ["MAUI", "0.844", "0.792", "0.882", "0.635"]],
+        })
+        self.assertEqual(classification["studies"], ["GS-BRCA", "GS-COAD"])
+        self.assertEqual(classification["metrics"], ["PREC", "NMI"])
+        self.assertEqual(classification["values"]["GS-BRCA"]["PREC"], {"SNF": 0.644, "MAUI": 0.844})
+
+        imputation = leaderboards.imputation_series({
+            "columns": ["Data", "Missing Rate", "KNN RMSE", "KNN MAE", "SVD RMSE", "SVD MAE"],
+            "rows": [["BRCA", "70%", "0.109", "0.081", "0.099", "0.076"]],
+        })
+        self.assertEqual(imputation["rates"], ["70%"])
+        self.assertEqual(imputation["methods"], ["KNN", "SVD"])
+        self.assertEqual(imputation["values"]["BRCA"]["70%"]["RMSE"], {"KNN": 0.109, "SVD": 0.099})
+
+    def test_missing_tables_do_not_produce_empty_series(self) -> None:
+        self.assertIsNone(leaderboards.classification_series(None))
+        self.assertIsNone(leaderboards.imputation_series(None))
+
+    def test_absent_official_repository_reports_a_reason(self) -> None:
+        payload = leaderboards.read_leaderboards(Path("/nonexistent/README.md"))
+        self.assertIsNone(payload["classification_series"])
+        self.assertIn("初始化", str(payload["message"]))
 
 
 if __name__ == "__main__":

@@ -10,7 +10,22 @@
 - **Benchmark**：面向机器学习用户，按 Classification / Clustering / Imputation 浏览方法、指标和官方结果，并在同一 Study 上运行基准实验。
 - **Download**：按 Cancer、Task、Study、Scale 和 Omics 筛选真实 CSV，加入下载 Cart 后从本地服务获取；首次下载会缓存源文件。
 
-Studies 与 Benchmark 双向联动：从队列可直接带入基准实验，从方法与结果也可以返回对应 cohort。
+Studies 与 Benchmark 双向联动：从队列可直接带入基准实验，从方法与结果也可以返回对应 cohort。两侧各自保留选中的 Study，互相跳转时显式交接，不会串味。
+
+Explore、Analysis、知识库属于 Study 上下文，从 Study 详情页进入；Data 与 Runs 作为工作台放在顶栏右侧。
+
+### 页面地址
+
+每个视图都有可分享、可刷新、可后退的真实 URL：
+
+| 路径 | 页面 |
+| --- | --- |
+| `/studies` | 队列列表 |
+| `/studies/{study}` | Study 概览（标签分布、临床摘要、可用矩阵） |
+| `/studies/{study}/explore` · `/results` | 特征查询与结果 |
+| `/benchmark/{task}` · `/benchmark/{task}/{study}` | 任务视角的方法、指标与官方结果 |
+| `/download` | 数据下载 |
+| `/analysis` · `/resources` · `/data` · `/runs` | 分析工具、知识库、数据管理、任务日志 |
 
 ## 架构
 
@@ -70,6 +85,8 @@ docker compose -f docker-compose.production.yml up -d --build
 ```bash
 ./scripts/bootstrap-benchmark.sh
 ```
+
+论文发布的基线结果只从这个仓库的 `README.md` 读取，不在本项目里另存一份副本。仓库未初始化时，Benchmark 页会给出直接的初始化入口而不是空白区块。
 
 ## 数据入库
 
