@@ -2512,6 +2512,14 @@ textarea:focus {
   box-shadow: 0 0 0 2px rgba(40, 121, 185, 0.12);
 }
 
+.field-hint {
+  display: block;
+  margin-top: 5px;
+  color: #8b99a4;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
 .combobox {
   position: relative;
 }

@@ -1501,10 +1501,18 @@ function QueryBuilder({
                     value={effectiveVersion}
                     onChange={(event) => setVersion(event.target.value)}
                   >
-                    {study?.versions.map((item) => (
-                      <option key={item}>{item}</option>
+                    {(catalog?.versions ?? []).map((item) => (
+                      <option key={item} value={item} disabled={!study?.versions.includes(item)}>
+                        {item}
+                        {study?.versions.includes(item) ? "" : "（该 study 未发布）"}
+                      </option>
                     ))}
                   </select>
+                  {study && study.versions.length < (catalog?.versions.length ?? 3) && (
+                    <small className="field-hint">
+                      官方只为 {study.id} 发布了 {study.versions.join(" / ")} 尺度。
+                    </small>
+                  )}
                 </label>
               </div>
               <div className="selected-study-line">
@@ -2349,9 +2357,21 @@ function BenchmarkCenter({
             />
             <label>
               <span>数据版本</span>
+              {/* Every scale stays listed so a study publishing only one reads as a
+                  property of the data rather than a broken control. */}
               <select value={effectiveVersion} onChange={(event) => setVersion(event.target.value)}>
-                {selected?.versions.map((item) => <option key={item}>{item}</option>)}
+                {(catalog?.versions ?? []).map((item) => (
+                  <option key={item} value={item} disabled={!selected?.versions.includes(item)}>
+                    {item}
+                    {selected?.versions.includes(item) ? "" : "（该 study 未发布）"}
+                  </option>
+                ))}
               </select>
+              {selected && selected.versions.length < (catalog?.versions.length ?? 3) && (
+                <small className="field-hint">
+                  官方只为 {selected.id} 发布了 {selected.versions.join(" / ")} 尺度。
+                </small>
+              )}
             </label>
             {task === "clustering" && (
               <label>
