@@ -37,7 +37,13 @@ type Dataset = {
   label_summary: string | null;
   clinical: ClinicalCoverage | null;
 };
-type LabelClass = { label: string; count: number; share: number };
+type LabelClass = {
+  label: string;
+  count: number;
+  share: number;
+  code: string | null;
+  name: string | null;
+};
 type AnnotationSummary = {
   dataset: string;
   version: string;
@@ -49,6 +55,7 @@ type AnnotationSummary = {
   total?: number;
   column?: string;
   classes?: LabelClass[];
+  named?: boolean;
   fields?: string[];
   statusColumn?: string | null;
   timeColumn?: string | null;
@@ -1013,8 +1020,12 @@ function StudyOverview({
             <>
               <ul className="class-distribution">
                 {annotation.classes.map((item) => (
-                  <li key={item.label}>
-                    <span>Class {item.label}</span>
+                  <li key={item.label} title={item.name ?? undefined}>
+                    <span>
+                      {/* Only subtype studies reach this card without resolved names. */}
+                      <strong>{item.code ?? `Subtype ${item.label}`}</strong>
+                      {item.name && <small>{item.name}</small>}
+                    </span>
                     <i>
                       <b
                         style={{
@@ -1033,8 +1044,9 @@ function StudyOverview({
                 ))}
               </ul>
               <p className="chart-caption">
-                各类别样本量，读自官方标签文件 {annotation.column} 列（{annotation.version} 版本）。
-                论文数据未发布类别到亚型名称的映射，这里按原始类别编码显示。
+                {annotation.named
+                  ? `各癌种样本量，由官方标签文件 ${annotation.column} 列与 Auxiliary_Resource 临床表按样本号关联还原（${annotation.total?.toLocaleString()} 个样本全部匹配）。`
+                  : `各亚型样本量，读自官方标签文件 ${annotation.column} 列（${annotation.version} 版本）。论文按 ${study?.cancer} 的分子分型划分，但未发布类别编号到分型名称（如 PAM50）的对照表，因此这里保留原始编号。`}
               </p>
             </>
           ) : (

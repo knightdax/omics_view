@@ -306,6 +306,28 @@ class AuxiliaryTest(unittest.TestCase):
         self.assertIn("Missing masks", str(auxiliary.label_summary("Imp-BRCA", "imputation")))
 
 
+    def test_class_codes_resolve_to_the_cancer_type_behind_each_sample(self) -> None:
+        resolved = auxiliary.resolve_label_codes(
+            ["TCGA-A-01", "TCGA-B-01", "TCGA-C-01"],
+            ["0", "1", "0"],
+            {"TCGA-A-01": "BRCA", "TCGA-B-01": "LGG", "TCGA-C-01": "BRCA"},
+        )
+        self.assertEqual(resolved, {"0": "BRCA", "1": "LGG"})
+
+    def test_an_unreliable_join_leaves_the_class_codes_alone(self) -> None:
+        samples, clinical = ["S1", "S2"], {"S1": "BRCA", "S2": "LGG"}
+        # A class covering two cancer types means the files are not aligned.
+        self.assertEqual(auxiliary.resolve_label_codes(samples, ["0", "0"], clinical), {})
+        # Two classes sharing one cancer type is equally untrustworthy.
+        self.assertEqual(
+            auxiliary.resolve_label_codes(samples, ["0", "1"], {"S1": "BRCA", "S2": "BRCA"}), {}
+        )
+        # A sample missing from the clinical table cannot be resolved.
+        self.assertEqual(auxiliary.resolve_label_codes(samples, ["0", "1"], {"S1": "BRCA"}), {})
+        # Mismatched lengths mean the sample order is unknown.
+        self.assertEqual(auxiliary.resolve_label_codes(samples, ["0"], clinical), {})
+
+
 class LeaderboardTest(unittest.TestCase):
     def test_published_tables_reshape_into_comparable_series(self) -> None:
         classification = leaderboards.classification_series({

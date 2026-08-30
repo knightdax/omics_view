@@ -12,9 +12,15 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import quote
 
+from .auxiliary import (
+    CANCER_TYPE_LABEL_DATASETS,
+    cancer_full_names,
+    clinical_sample_labels,
+    resolve_label_codes,
+)
 from .catalog import DATASET_BY_ID, OMICS, dataset_or_error
 from .database import connect, utc_now
-from .settings import HF_BASE, RAW_DATA_ROOT
+from .settings import BENCHMARK_ROOT, HF_BASE, RAW_DATA_ROOT
 
 Progress = Callable[[float, str], None]
 
@@ -260,7 +266,49 @@ def _pick_column(fieldnames: Iterable[str], candidates: Iterable[str]) -> Option
     return None
 
 
-def _summarise_labels(rows: List[Dict[str, str]]) -> Dict[str, object]:
+def _sample_order(dataset: str, version: str) -> List[str]:
+    """Sample order for a study, from the index when built, else the CSV header."""
+    with connect() as connection:
+        row = connection.execute(
+            """
+            SELECT sample_ids_json FROM matrices
+            WHERE dataset = ? AND version = ? AND sample_count > 0
+            ORDER BY imported_at LIMIT 1
+            """,
+            (dataset, version),
+        ).fetchone()
+    if row:
+        return json.loads(row["sample_ids_json"])
+    info = dataset_or_error(dataset)
+    for modality in info["omics"]:
+        path = RAW_DATA_ROOT / matrix_relative_path(dataset, version, modality)
+        if path.is_file():
+            with path.open("r", newline="", encoding="utf-8-sig") as handle:
+                return next(csv.reader(handle))[1:]
+    return []
+
+
+def _label_names(dataset: str, version: str, values: List[str]) -> Dict[str, Dict[str, str]]:
+    """Resolve numeric class codes to the cancer types they encode, when possible."""
+    if dataset not in CANCER_TYPE_LABEL_DATASETS:
+        return {}
+    resolved = resolve_label_codes(
+        _sample_order(dataset, version),
+        values,
+        clinical_sample_labels(
+            BENCHMARK_ROOT / "Auxiliary_Resource/Clinical_annotation/Clinical_Rec.csv"
+        ),
+    )
+    if not resolved:
+        return {}
+    full_names = cancer_full_names(BENCHMARK_ROOT / "README.md")
+    return {
+        code: {"code": cancer, "name": full_names.get(cancer, "")}
+        for code, cancer in resolved.items()
+    }
+
+
+def _summarise_labels(rows: List[Dict[str, str]], names: Dict[str, Dict[str, str]]) -> Dict[str, object]:
     if not rows:
         return {"total": 0, "classes": []}
     column = _pick_column(rows[0].keys(), ["label", "class", "subtype"]) or next(iter(rows[0]))
@@ -281,10 +329,12 @@ def _summarise_labels(rows: List[Dict[str, str]]) -> Dict[str, object]:
             "label": label,
             "count": count,
             "share": round(count / total, 4) if total else 0.0,
+            "code": names.get(label, {}).get("code"),
+            "name": names.get(label, {}).get("name") or None,
         }
         for label, count in sorted(counts.items(), key=sort_key)
     ]
-    return {"total": total, "column": column, "classes": classes}
+    return {"total": total, "column": column, "classes": classes, "named": bool(names)}
 
 
 def _summarise_survival(rows: List[Dict[str, str]]) -> Dict[str, object]:
@@ -355,7 +405,12 @@ def study_annotation_summary(dataset: str, version: str) -> Dict[str, object]:
             "available": False,
             "reason": f"无法读取注释文件：{error}",
         }
-    summary = _summarise_labels(rows) if annotation_type == "labels" else _summarise_survival(rows)
+    if annotation_type == "labels":
+        column = _pick_column(rows[0].keys(), ["label", "class", "subtype"]) if rows else None
+        values = [(row.get(column) or "").strip() for row in rows] if column else []
+        summary = _summarise_labels(rows, _label_names(dataset, resolved, values))
+    else:
+        summary = _summarise_survival(rows)
     return {**base, "type": annotation_type, "available": True, "cached": cached, "sourceUrl": url, **summary}
 
 
