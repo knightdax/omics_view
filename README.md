@@ -1,32 +1,69 @@
 # MLOmics Local Workbench
 
-本项目把 [Cancer-Multi-Omics-Benchmark](https://github.com/chenzRG/Cancer-Multi-Omics-Benchmark) 包装成一个只在本机运行的动态平台，覆盖真实数据管理、特征检索、分类、聚类、缺失值填补、生物学分析、知识库、论文排行榜和任务日志。
+MLOmics Local Workbench provides a local interface for the
+[Cancer-Multi-Omics-Benchmark](https://github.com/chenzRG/Cancer-Multi-Omics-Benchmark)
+project. It supports dataset management, feature retrieval, classification,
+clustering, missing-value imputation, downstream analysis, reference
+resources, published leaderboards, and job logs.
 
-## 架构
+## Portal structure
 
-- 前端：Next.js / React，默认 `http://127.0.0.1:3000`
-- 后端：FastAPI，默认 `http://127.0.0.1:8000`
-- 数据库：SQLite，默认 `data/mlomics.sqlite3`
-- 原始数据：首次从 `AIBIC/MLOmics` 下载到 `data/raw/Main_Dataset`
-- 官方代码：安装到 `runtime/Cancer-Multi-Omics-Benchmark`
+- **Studies** — Browse the 20 published cohorts by cancer type and task. Review
+  omics availability, feature scales, labels, and clinical resources.
+- **Benchmark** — Browse methods, metrics, and published results for
+  classification, clustering, and imputation, then configure reproducible
+  benchmark runs.
+- **Download** — Filter published CSV files by cancer, task, study, scale, and
+  omics type. Initial downloads are cached locally.
+- **Agent** — Run study, ingest, query, benchmark, analysis, and job workflows
+  through Helix, the portal agent, and its MCP tools.
 
-CSV 只在首次入库和官方模型训练时使用。网页查询读取 SQLite 中按 `(matrix_id, feature)` 建立索引的压缩数值记录。
+Explore, Analysis, and Resources operate on a selected study. Data and Runs
+provide dataset management and job monitoring.
 
-## 启动
+### Routes
 
-一键部署并启动（首次推荐）：
+Each view has a stable URL that supports sharing, refresh, and browser history:
+
+| Path | View |
+| --- | --- |
+| `/studies` | Cohort catalog |
+| `/studies/{study}` | Study overview: labels, clinical summary, and matrices |
+| `/studies/{study}/explore` · `/results` | Feature query and results |
+| `/benchmark/{task}` · `/benchmark/{task}/{study}` | Methods, metrics, and published results by task |
+| `/download` | Dataset downloads |
+| `/agent` | Language-model agent with portal tools |
+| `/analysis` · `/resources` · `/data` · `/runs` | Analysis, resources, data management, and job logs |
+
+## Architecture
+
+- Frontend: Next.js / React at `http://127.0.0.1:3000`
+- Backend: FastAPI at `http://127.0.0.1:8000`
+- Database: SQLite at `data/mlomics.sqlite3`
+- Source data: downloaded from `AIBIC/MLOmics` to `data/raw/Main_Dataset`
+- Official benchmark code: installed at `runtime/Cancer-Multi-Omics-Benchmark`
+
+CSV files are read during initial ingestion and official model training.
+Interactive feature queries use compressed values indexed by
+`(matrix_id, feature)` in SQLite.
+
+## Getting started
+
+For a first-time local deployment:
 
 ```bash
 ./scripts/deploy-local.sh
 ```
 
-该命令会安装前端依赖、创建 Python 虚拟环境、下载或更新论文官方运行器，然后启动本地服务。若处于离线环境或只需查看已有数据，可使用：
+This command installs frontend dependencies, creates a Python virtual
+environment, installs or updates the official benchmark repository, and starts
+the local services. For offline use or access to previously indexed data:
 
 ```bash
 ./scripts/deploy-local.sh --skip-benchmark
 ```
 
-主机已有 Node.js 22、Python 3.9+、FastAPI 与 Uvicorn 时：
+To configure the services manually:
 
 ```bash
 npm install
@@ -34,36 +71,59 @@ npm install
 ./scripts/start-local.sh
 ```
 
-或使用 Docker：
+Or use Docker:
 
 ```bash
 docker compose up --build
 ```
 
-部署到 Linux 服务器（前后端同机、SQLite 和原始数据使用 Docker 数据卷持久化）：
+For a single-host Linux deployment with persistent Docker volumes:
 
 ```bash
-docker compose -f docker-compose.production.yml up -d --build
+sudo ./scripts/install-server-dependencies.sh
+MLOMICS_PUBLIC_URL=http://your-server ./scripts/deploy-server.sh
 ```
 
-生产部署通过同源 `/api` 访问后端；如把前端单独部署到其他域名，请设置后端环境变量 `MLOMICS_CORS_ORIGINS` 为该前端域名。
+The dependency script supports Debian/Ubuntu and RHEL-compatible hosts. It
+installs Docker Engine, Compose v2, Git, and curl when needed, and provisions
+swap on small hosts. Python, R, Node.js, machine-learning, and agent runtime
+dependencies remain pinned inside the production images. Re-deployment keeps
+the `mlomics_data` and `mlomics_runtime` volumes.
 
-打开：
+Production deployments access the backend through same-origin `/api`. If the
+frontend is hosted on a separate domain, set `MLOMICS_CORS_ORIGINS` to that
+origin in the backend environment.
 
-- 工作台：<http://127.0.0.1:3000>
-- API 文档：<http://127.0.0.1:8000/docs>
+Open:
 
-## 安装官方运行器
+- Workbench: <http://127.0.0.1:3000>
+- API documentation: <http://127.0.0.1:8000/docs>
 
-可以在“数据管理”页面点击初始化，也可以运行：
+## Official benchmark repository
+
+Initialize it from Data Management or run:
 
 ```bash
 ./scripts/bootstrap-benchmark.sh
 ```
 
-## 数据入库
+Published baseline results are parsed directly from the repository README and
+are not duplicated in this project. When the repository is unavailable, the
+Benchmark view provides an initialization action.
 
-在“数据管理”操作，既可以入库当前选择，也可以补齐某个研究的全部版本和组学。命令行方式：
+Each method links to its implementation in the official repository. Backend
+tests validate these paths to detect stale links after upstream changes.
+
+## Published file sizes
+
+The Download view reports file sizes before ingestion. It reads the published
+file manifest once and caches byte counts in `runtime/published-sizes.json`.
+Manifest failures do not block the catalog.
+
+## Data ingestion
+
+Use Data Management to ingest a selection or all available scales and omics
+types for a study. Command-line equivalent:
 
 ```bash
 python3 scripts/import-data.py \
@@ -72,19 +132,69 @@ python3 scripts/import-data.py \
   --omics mRNA miRNA CNV Methy
 ```
 
-支持 20 个论文数据集、4 种组学和各数据集实际提供的 Original / Top / Aligned 版本。
+The catalog covers 20 published datasets, four omics types, and the Original,
+Top, and Aligned scales available for each dataset.
 
-## 模型与分析依赖
+## Model and analysis dependencies
 
-平台为原仓库全部方法建立了运行适配器。提交任务前会同时检查原始矩阵与 Python、R、CUDA 或系统依赖；条件不满足时页面会给出缺项并阻止无效任务。核心数据入库与检索不依赖 NumPy/Pandas。
+Runtime adapters cover every method in the official repository. Before
+submission, readiness checks validate source matrices and Python, R, CUDA, or
+system dependencies. Invalid jobs are blocked with actionable diagnostics.
+Core ingestion and retrieval do not require NumPy or pandas.
 
-本地基础环境由 `backend/requirements.txt` 提供。生产容器还会安装 `backend/requirements-ml.txt` 中的 CPU 版 TensorFlow、PyTorch、PyTorch Geometric 与 Hydra，并安装 Rscript；论文仓库内置的 MAUI 源码由运行器直接识别。
+`backend/requirements.txt` defines the base local environment. The production
+container also installs the CPU builds of TensorFlow, PyTorch, PyTorch
+Geometric, and Hydra from `backend/requirements-ml.txt`, together with Rscript
+and the declared CRAN, Bioconductor, and DeepCC packages.
 
-“生物分析”使用结构化的研究、版本、组学、基因和 P 值参数。R 工具会生成带参数的官方脚本副本并收集 PDF/图片产物，Python KEGG 工具会输出差异表达表、火山图和富集结果。“基准实验”会读取本地指标表，展示实际完成任务的结果，而不是演示数字。
+All 15 downstream tools run through one Python engine with structured study,
+scale, omics, gene, group contrast, cluster count, and P-value parameters.
+Outputs include machine-readable summaries, tables, and plots. Network-backed
+enrichment failures are reported as warnings without discarding valid local
+differential-expression or survival results.
 
-完整覆盖清单见 [docs/coverage-audit.md](docs/coverage-audit.md)。
+Classical classification and imputation use resource-bounded adapters.
+Deep-method embeddings and fixed-path upstream outputs are normalized into the
+same metric and artifact format. R benchmark methods remain the official
+implementations and are checked for their individual R packages before launch.
 
-## 验证
+See [docs/coverage-audit.md](docs/coverage-audit.md) for the implementation
+coverage matrix.
+
+## Helix agent
+
+Helix is the portal agent. Open `/agent` and set an Anthropic-compatible base
+URL, API key, and model. The key is stored only in the browser.
+
+Helix owns planning, context management, tool calls, and response generation. A
+local stdio MCP server exposes the portal's study, download, ingestion,
+feature-query, benchmark, analysis, knowledge, leaderboard, and job tools.
+Shell and file-editing tools are disabled for portal sessions; only
+`mcp__mlomics__*` tools are allowed. Helix therefore cannot run arbitrary
+commands. Where a real action is needed it goes through a scoped tool:
+`install_dependencies` installs missing Python packages, but only those this
+project already declares. Additional scoped tools install declared R packages
+or the allow-listed `r`, `libomp`, and `libpng` Homebrew formulas. Helix can read bounded
+job logs and text artifacts, summarize analysis results, and cancel active
+subprocess jobs; it cannot read arbitrary local files.
+
+Helix is presented to users by name only. The runtime never reports the
+underlying model or vendor, and any such reference in CLI diagnostics or model
+output is rewritten before it reaches the browser.
+
+### Runtime prerequisite
+
+Helix delegates execution to a local agent CLI, which must be on `PATH`. It is
+resolved as `claude` unless `MLOMICS_AGENT_CLI` overrides the binary name:
+
+```bash
+claude --version   # 2.1 or later
+```
+
+The backend container installs this runtime. A host installation is needed only
+when the backend itself runs directly on the host.
+
+## Verification
 
 ```bash
 npm test

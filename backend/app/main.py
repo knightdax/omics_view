@@ -5,14 +5,22 @@ import mimetypes
 import os
 import threading
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from .catalog import ANALYSIS_TOOLS, DATASETS, METHODS, METRICS, OMICS, VERSIONS
+from .catalog import (
+    ANALYSIS_TOOLS,
+    BENCHMARK_REPO,
+    DATASETS,
+    METHODS,
+    METRICS,
+    OMICS,
+    VERSIONS,
+)
 from .database import (
     create_job,
     get_job,
@@ -28,12 +36,23 @@ from .runners import (
     analysis_readiness,
     benchmark_readiness,
     bootstrap_repository,
+    cancel_running_job,
     launch_analysis,
     launch_benchmark,
     runtime_capabilities,
 )
+from .auxiliary import cancer_full_names, clinical_coverage, label_summary
+from .leaderboards import read_leaderboards
 from .settings import BENCHMARK_ROOT, DATABASE_PATH, LOGS_ROOT, RESULTS_ROOT, ensure_directories
-from .storage import ingest_matrix, query_features, search_features
+from .storage import (
+    annotation_relative_path,
+    download_matrix_file,
+    ingest_matrix,
+    list_download_files,
+    query_features,
+    search_features,
+    study_annotation_summary,
+)
 
 _ingest_queue_lock = threading.Lock()
 
@@ -100,6 +119,22 @@ class AnalysisRequest(BaseModel):
     modality: str = "mRNA"
     genes: List[str] = Field(default_factory=lambda: ["TP53"])
     p_value_cutoff: float = Field(0.05, gt=0, le=1)
+    group_a: str = ""
+    group_b: str = ""
+    k: int = Field(3, ge=2, le=10)
+
+
+class AgentMessage(BaseModel):
+    role: str
+    content: str
+
+
+class AgentConfigRequest(BaseModel):
+    base_url: str = "https://api.anthropic.com"
+    api_key: str
+    model: str = "claude-sonnet-4-5"
+    session_id: str = ""
+    messages: List[AgentMessage] = Field(default_factory=list)
 
 
 @app.on_event("startup")
@@ -119,18 +154,79 @@ def health() -> Dict[str, object]:
     }
 
 
+def _cancer_of(dataset_id: str) -> str:
+    if dataset_id == "Pan-cancer":
+        return "Pan-cancer"
+    return dataset_id.removeprefix("GS-").removeprefix("Imp-")
+
+
+def _describe(
+    dataset: Dict[str, object],
+    full_names: Dict[str, str],
+    coverage: Dict[str, Dict[str, object]],
+) -> Dict[str, object]:
+    """Attach the annotation, cancer name and clinical evidence a study ships."""
+    dataset_id = str(dataset["id"])
+    task = str(dataset["task"])
+    versions = dataset["versions"]  # type: ignore[index]
+    annotation = annotation_relative_path(dataset_id, str(versions[0]))
+    cancer = _cancer_of(dataset_id)
+    return {
+        **dataset,
+        "annotation": annotation[0] if annotation else None,
+        "cancer": cancer,
+        "cancer_name": full_names.get(cancer),
+        "label_summary": label_summary(dataset_id, task),
+        "clinical": coverage.get(cancer),
+    }
+
+
 @app.get("/api/catalog")
 def catalog() -> Dict[str, object]:
+    full_names = cancer_full_names(BENCHMARK_ROOT / "README.md")
+    coverage = clinical_coverage(
+        BENCHMARK_ROOT / "Auxiliary_Resource/Clinical_annotation/Clinical_Rec.csv"
+    )
     return {
-        "datasets": DATASETS,
+        "datasets": [_describe(item, full_names, coverage) for item in DATASETS],
         "omics": OMICS,
         "versions": VERSIONS,
         "methods": METHODS,
         "metrics": METRICS,
+        "benchmarkRepo": BENCHMARK_REPO,
         "analysis_tools": ANALYSIS_TOOLS,
         "matrices": matrix_status(),
         "runtime": runtime_capabilities(),
     }
+
+
+@app.get("/api/studies/{dataset}/annotations")
+def study_annotations(dataset: str, version: str = "Top") -> Dict[str, object]:
+    try:
+        return study_annotation_summary(dataset, version)
+    except KeyError as error:
+        raise HTTPException(404, str(error)) from error
+
+
+@app.get("/api/data/files")
+def data_files() -> Dict[str, object]:
+    return {"files": list_download_files()}
+
+
+@app.get("/api/data/download")
+def download_data_file(dataset: str, version: str, modality: str) -> FileResponse:
+    try:
+        path = download_matrix_file(dataset, version, modality)
+    except KeyError as error:
+        raise HTTPException(404, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    return FileResponse(
+        path,
+        media_type="text/csv",
+        filename=path.name,
+        content_disposition_type="attachment",
+    )
 
 
 @app.post("/api/data/ingest")
@@ -144,18 +240,18 @@ def ingest(request: IngestRequest) -> Dict[str, object]:
         results = []
         try:
             with _ingest_queue_lock:
-                update_job(job["id"], status="running", progress=0.01, message="准备下载并入库", started_at=utc_now())
+                update_job(job["id"], status="running", progress=0.01, message="Preparing download and ingestion", started_at=utc_now())
                 count = max(1, len(request.modalities))
                 for index, modality in enumerate(request.modalities):
                     base = index / count
                     span = 1 / count
 
                     def progress(value: float, message: str) -> None:
-                        update_job(job["id"], progress=min(0.99, base + value * span), message=f"{modality}：{message}")
+                        update_job(job["id"], progress=min(0.99, base + value * span), message=f"{modality}: {message}")
 
                     results.append(ingest_matrix(request.dataset, request.version, modality, progress))
             update_job(
-                job["id"], status="completed", progress=1.0, message="数据已写入本地数据库",
+                job["id"], status="completed", progress=1.0, message="Data saved to the local database",
                 result_json=json.dumps({"matrices": results}, ensure_ascii=False), finished_at=utc_now(),
             )
         except Exception as error:
@@ -199,7 +295,7 @@ def ingest_batch(request: BatchIngestRequest) -> Dict[str, object]:
         failures = []
         total = max(1, len(specs))
         with _ingest_queue_lock:
-            update_job(job["id"], status="running", progress=0.01, message=f"准备处理 {len(specs)} 个矩阵", started_at=utc_now())
+            update_job(job["id"], status="running", progress=0.01, message=f"Preparing to process {len(specs)} matrices", started_at=utc_now())
             existing = {
                 (str(row["dataset"]), str(row["version"]), str(row["modality"]))
                 for row in matrix_status()
@@ -208,14 +304,14 @@ def ingest_batch(request: BatchIngestRequest) -> Dict[str, object]:
                 key = (dataset, version, modality)
                 if request.skip_existing and key in existing:
                     skipped.append({"dataset": dataset, "version": version, "modality": modality})
-                    update_job(job["id"], progress=(index + 1) / total, message=f"跳过已入库矩阵 {dataset} / {version} / {modality}")
+                    update_job(job["id"], progress=(index + 1) / total, message=f"Skipping ingested matrix {dataset} / {version} / {modality}")
                     continue
 
                 def progress(value: float, message: str) -> None:
                     update_job(
                         job["id"],
                         progress=min(0.99, (index + value) / total),
-                        message=f"{dataset} / {version} / {modality}：{message}",
+                        message=f"{dataset} / {version} / {modality}: {message}",
                     )
 
                 try:
@@ -229,7 +325,7 @@ def ingest_batch(request: BatchIngestRequest) -> Dict[str, object]:
                         "error": str(error),
                     })
         status = "failed" if failures and not imported and not skipped else "completed"
-        message = f"批量入库完成：新增 {len(imported)}，跳过 {len(skipped)}，失败 {len(failures)}"
+        message = f"Batch ingestion complete: {len(imported)} imported, {len(skipped)} skipped, {len(failures)} failed"
         update_job(
             job["id"],
             status=status,
@@ -315,6 +411,8 @@ def analysis_ready(
     version: str = "Top",
     modality: str = "mRNA",
     genes: str = "",
+    group_a: str = "",
+    group_b: str = "",
 ) -> Dict[str, object]:
     try:
         return analysis_readiness(tool_id, {
@@ -322,6 +420,8 @@ def analysis_ready(
             "version": version,
             "modality": modality,
             "genes": [gene.strip() for gene in genes.split(",") if gene.strip()][:50],
+            "group_a": group_a,
+            "group_b": group_b,
         })
     except (KeyError, ValueError) as error:
         raise HTTPException(400, str(error)) from error
@@ -347,7 +447,7 @@ def knowledge_search(
     }
     path = files[source]
     if not path.exists():
-        raise HTTPException(409, "官方基准仓库尚未初始化，知识库暂不可用")
+        raise HTTPException(409, "The official benchmark repository is not initialized; the knowledge base is unavailable")
     term = q.casefold()
     matches = []
     with path.open("r", encoding="utf-8-sig", newline="") as handle:
@@ -361,34 +461,7 @@ def knowledge_search(
 
 @app.get("/api/leaderboards")
 def leaderboards() -> Dict[str, object]:
-    readme = BENCHMARK_ROOT / "README.md"
-    if not readme.exists():
-        return {"classification": None, "imputation": None, "message": "初始化官方基准仓库后读取论文排行榜"}
-
-    lines = readme.read_text(encoding="utf-8").splitlines()
-
-    def table_after(marker: str) -> Optional[Dict[str, object]]:
-        start = next((index for index, line in enumerate(lines) if marker in line), -1)
-        if start < 0:
-            return None
-        table_start = next((index for index in range(start, len(lines)) if lines[index].startswith("| Method") or lines[index].startswith("| Data")), -1)
-        if table_start < 0:
-            return None
-        table_lines = []
-        for line in lines[table_start:]:
-            if not line.startswith("|"):
-                break
-            table_lines.append(line)
-        if len(table_lines) < 3:
-            return None
-        parse = lambda line: [cell.strip() for cell in line.strip("|").split("|")]
-        return {"columns": parse(table_lines[0]), "rows": [parse(line) for line in table_lines[2:]]}
-
-    return {
-        "classification": table_after("Classification results"),
-        "imputation": table_after("Imputation results"),
-        "source": "Cancer-Multi-Omics-Benchmark/README.md",
-    }
+    return read_leaderboards(BENCHMARK_ROOT / "README.md")
 
 
 @app.get("/api/jobs")
@@ -407,6 +480,14 @@ def job(job_id: str) -> Dict[str, object]:
     if not result:
         raise HTTPException(404, "Job not found")
     return result
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel_job(job_id: str) -> Dict[str, object]:
+    try:
+        return cancel_running_job(job_id)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
 
 
 @app.get("/api/jobs/{job_id}/log")
@@ -464,3 +545,69 @@ def job_artifact(job_id: str, artifact_path: str, download: bool = False) -> Fil
         filename=path.name,
         content_disposition_type="attachment" if download else "inline",
     )
+
+
+@app.get("/api/agent/tools")
+def agent_tool_catalog() -> Dict[str, object]:
+    from .agent_tools import TOOL_DEFINITIONS
+
+    return {
+        "count": len(TOOL_DEFINITIONS),
+        "tools": [
+            {"name": item["name"], "description": item["description"], "parameters": item["parameters"]}
+            for item in TOOL_DEFINITIONS
+        ],
+        "runtime": "helix",
+        "protocol": "anthropic",
+        "default": {
+            "base_url": "https://api.anthropic.com",
+            "model": "claude-sonnet-4-5",
+        },
+    }
+
+
+@app.post("/api/agent/test")
+def agent_test(request: AgentConfigRequest) -> Dict[str, object]:
+    from .agent_runtime import AgentRuntimeError, test_connection
+
+    try:
+        text = test_connection(
+            base_url=request.base_url,
+            api_key=request.api_key,
+            model=request.model,
+        )
+    except AgentRuntimeError as error:
+        raise HTTPException(400, str(error)) from error
+    return {
+        "ok": True,
+        "runtime": "helix",
+        "protocol": "anthropic",
+        "model": request.model,
+        "reply": text[:200],
+    }
+
+
+@app.post("/api/agent/chat")
+def agent_chat(request: AgentConfigRequest) -> StreamingResponse:
+    from .agent_runtime import AgentRuntimeError, run_agent
+
+    history = [{"role": item.role, "content": item.content} for item in request.messages][-24:]
+    if not history or history[-1]["role"] != "user":
+        raise HTTPException(400, "The last message must come from the user")
+
+    def events():
+        try:
+            for event in run_agent(
+                base_url=request.base_url,
+                api_key=request.api_key,
+                model=request.model,
+                history=history,
+                session_id=request.session_id,
+            ):
+                yield "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
+        except AgentRuntimeError as error:
+            yield "data: " + json.dumps({"type": "error", "message": str(error)}) + "\n\n"
+        except Exception as error:  # noqa: BLE001 - surface loop failures to the client
+            yield "data: " + json.dumps({"type": "error", "message": str(error)}) + "\n\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream")

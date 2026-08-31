@@ -132,7 +132,7 @@ def mark_interrupted_jobs() -> None:
             """
             UPDATE jobs
             SET status = 'failed',
-                message = '服务重启，任务已中断，请重新提交',
+                message = 'The service restarted and interrupted this job; please submit it again',
                 finished_at = ?
             WHERE status IN ('queued', 'running')
             """,
@@ -152,7 +152,7 @@ def create_job(kind: str, params: Dict[str, Any]) -> Dict[str, Any]:
         "method": params.get("method"),
         "status": "queued",
         "progress": 0.0,
-        "message": "等待执行",
+        "message": "Queued",
         "params_json": json.dumps(params, ensure_ascii=False),
         "created_at": now,
     }

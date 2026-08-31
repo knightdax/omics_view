@@ -1,0 +1,11 @@
+.git
+.gitignore
+.venv
+.wrangler
+data
+dist
+node_modules
+runtime
+**/__pycache__
+**/*.pyc
+*.log
