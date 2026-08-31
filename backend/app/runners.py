@@ -9,7 +9,6 @@ import subprocess
 import sys
 import threading
 import csv
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -232,6 +231,7 @@ def cancel_running_job(job_id: str) -> Dict[str, object]:
 
 _IMPORT_CACHE: Dict[str, bool] = {}
 _IMPORT_CACHE_LOCK = threading.Lock()
+_IMPORT_PROBE_LOCK = threading.Lock()
 _R_PACKAGE_CACHE: Dict[str, bool] = {}
 
 
@@ -247,25 +247,32 @@ def _module_imports(module: str) -> bool:
     with _IMPORT_CACHE_LOCK:
         if module in _IMPORT_CACHE:
             return _IMPORT_CACHE[module]
-    try:
-        missing = importlib.util.find_spec(module) is None
-    except (ImportError, ValueError):
-        missing = True
-    if missing:
-        available = False
-    else:
+    # Serialize expensive framework imports. Launching TensorFlow, Torch,
+    # XGBoost, and scientific Python probes together can exhaust a small
+    # production host and poison the process cache with transient failures.
+    with _IMPORT_PROBE_LOCK:
+        with _IMPORT_CACHE_LOCK:
+            if module in _IMPORT_CACHE:
+                return _IMPORT_CACHE[module]
         try:
-            completed = subprocess.run(
-                [sys.executable, "-c", f"import {module}"],
-                capture_output=True,
-                timeout=120,
-            )
-            available = completed.returncode == 0
-        except (subprocess.SubprocessError, OSError):
+            missing = importlib.util.find_spec(module) is None
+        except (ImportError, ValueError):
+            missing = True
+        if missing:
             available = False
-    with _IMPORT_CACHE_LOCK:
-        _IMPORT_CACHE[module] = available
-    return available
+        else:
+            try:
+                completed = subprocess.run(
+                    [sys.executable, "-c", f"import {module}"],
+                    capture_output=True,
+                    timeout=120,
+                )
+                available = completed.returncode == 0
+            except (subprocess.SubprocessError, OSError):
+                available = False
+        with _IMPORT_CACHE_LOCK:
+            _IMPORT_CACHE[module] = available
+        return available
 
 
 def _requirement_available(requirement: str) -> bool:
@@ -331,12 +338,11 @@ def runtime_capabilities() -> Dict[str, object]:
         }
         | set(ANALYSIS_PYTHON_MODULES)
     )
-    # Each probe spawns an interpreter, and heavy frameworks take seconds, so
-    # warm the cache concurrently instead of paying for them back to back.
+    # Warm the cache once. Probes are deliberately serialized in
+    # _module_imports so small production hosts are not overcommitted.
     pending = [item for item in tracked if item not in {"Rscript", "maui"}]
-    if pending:
-        with ThreadPoolExecutor(max_workers=min(8, len(pending))) as pool:
-            list(pool.map(_module_imports, pending))
+    for item in pending:
+        _module_imports(item)
     return {
         "benchmark_repository": BENCHMARK_ROOT.exists(),
         "benchmark_root": str(BENCHMARK_ROOT),
