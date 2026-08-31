@@ -10,6 +10,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { AgentCenter } from "../agent-center";
 
 type Task = "classification" | "clustering" | "imputation";
 type View =
@@ -22,7 +23,8 @@ type View =
   | "analysis"
   | "resources"
   | "data"
-  | "jobs";
+  | "jobs"
+  | "agent";
 type ResultTab = "heatmap" | "summary" | "distribution" | "correlation" | "samples" | "clinical" | "download";
 
 type ClinicalCoverage = { records: number; fields: string[] };
@@ -233,6 +235,7 @@ const navItems: Array<{ id: View; label: string }> = [
   { id: "studies", label: "Studies" },
   { id: "benchmarks", label: "Benchmark" },
   { id: "download", label: "Download" },
+  { id: "agent", label: "Agent" },
 ];
 const tasks: Task[] = ["classification", "clustering", "imputation"];
 
@@ -261,6 +264,7 @@ function parseRoute(pathname: string): Route {
     resources: "resources",
     data: "data",
     runs: "jobs",
+    agent: "agent",
   };
   return { view: direct[head] ?? "studies" };
 }
@@ -278,6 +282,8 @@ function routePath({ view, study, task }: Route): string {
       return "/benchmark/" + (task ?? "classification") + (study ? "/" + studySegment : "");
     case "download":
       return "/download";
+    case "agent":
+      return "/agent";
     case "analysis":
       return "/analysis";
     case "resources":
@@ -2817,6 +2823,9 @@ function AnalysisCenter({
   const [modality, setModality] = useState("mRNA");
   const [genesText, setGenesText] = useState("TP53");
   const [pValue, setPValue] = useState(0.05);
+  const [groupA, setGroupA] = useState("");
+  const [groupB, setGroupB] = useState("");
+  const [clusterCount, setClusterCount] = useState(3);
   const [message, setMessage] = useState("");
   const [readiness, setReadiness] = useState<Readiness | null>(null);
   const selected = catalog?.analysis_tools.find((item) => item.id === tool);
@@ -2847,6 +2856,8 @@ function AnalysisCenter({
         .filter(Boolean)
         .slice(0, 50)
         .join(","),
+      group_a: groupA,
+      group_b: groupB,
     });
     void api<Readiness>("/api/analysis/readiness?" + query)
       .then(setReadiness)
@@ -2857,7 +2868,7 @@ function AnalysisCenter({
           missing_dependencies: [],
         }),
       );
-  }, [selected, effectiveDataset, effectiveVersion, modality, genesText]);
+  }, [selected, effectiveDataset, effectiveVersion, modality, genesText, groupA, groupB]);
 
   const run = async () => {
     if (!readiness?.ready) {
@@ -2879,6 +2890,9 @@ function AnalysisCenter({
             .filter(Boolean)
             .slice(0, 50),
           p_value_cutoff: pValue,
+          group_a: groupA,
+          group_b: groupB,
+          k: clusterCount,
         }),
       });
       setMessage("Analysis job submitted. Logs and artifacts are kept with the run.");
@@ -2892,7 +2906,7 @@ function AnalysisCenter({
       <PageTitle
         eyebrow="BIOLOGICAL INTERPRETATION"
         title="Downstream biological analysis"
-        detail="Run the visualization, differential expression, survival, enrichment, GSEA, Cox and pan-cancer tools from the upstream repository."
+        detail="Run validated visualization, differential expression, survival, enrichment, GSEA, Cox and pan-cancer workflows."
       />
       <div className="analysis-layout">
         <section className="content-card analysis-catalog">
@@ -2917,7 +2931,7 @@ function AnalysisCenter({
         <aside className="content-card analysis-run-card">
           <span className="section-kicker">SELECTED ANALYSIS</span>
           <h2>{selected?.name}</h2>
-          <p>Source: {selected?.source} · {selected?.engine.toUpperCase()} adapter</p>
+          <p>Reference: {selected?.source} · {selected?.engine.toUpperCase()} engine</p>
           <div className="analysis-form-grid">
             <label>
               <span>Study</span>
@@ -2941,6 +2955,24 @@ function AnalysisCenter({
               <span>P-value cutoff <small>Used when DEGs are selected automatically</small></span>
               <input type="number" min="0.0001" max="1" step="0.01" value={pValue} onChange={(event) => setPValue(Number(event.target.value))} />
             </label>
+            {["volcano", "go", "gsea", "pathway", "kegg"].includes(tool) ? (
+              <>
+                <label>
+                  <span>Contrast group A <small>Blank uses the first label</small></span>
+                  <input value={groupA} onChange={(event) => setGroupA(event.target.value)} placeholder="0" />
+                </label>
+                <label>
+                  <span>Contrast group B <small>Blank means all other labels</small></span>
+                  <input value={groupB} onChange={(event) => setGroupB(event.target.value)} placeholder="1" />
+                </label>
+              </>
+            ) : null}
+            {["consensus_clustering", "cluster_tracking"].includes(tool) ? (
+              <label>
+                <span>Clusters</span>
+                <input type="number" min="2" max="10" value={clusterCount} onChange={(event) => setClusterCount(Number(event.target.value))} />
+              </label>
+            ) : null}
           </div>
           <label>
             <span>Genes of interest <small>Must exist in the current matrix; leave empty to use the top 50 DEGs</small></span>
@@ -3520,7 +3552,7 @@ function JobsCenter({
           <div className="table-scroll">
             <table>
               <thead>
-                <tr><th>Status</th><th>Kind</th><th>Study</th><th>Method</th><th>Progress</th><th>Message</th><th>Created</th><th>Log</th><th>Artifacts</th></tr>
+                <tr><th>Status</th><th>Kind</th><th>Study</th><th>Method</th><th>Progress</th><th>Message</th><th>Created</th><th>Log</th><th>Artifacts</th><th>Actions</th></tr>
               </thead>
               <tbody>
                 {jobs.map((job) => (
@@ -3534,6 +3566,19 @@ function JobsCenter({
                     <td>{formatDate(job.created_at)}</td>
                     <td>{job.log_path ? <a href={apiUrl("/api/jobs/" + job.id + "/log")} target="_blank" rel="noreferrer">Log ↗</a> : "—"}</td>
                     <td>{job.result?.output_dir ? <button className="artifact-trigger" onClick={() => void openArtifacts(job)}>View artifacts</button> : "—"}</td>
+                    <td>
+                      {["pending", "running"].includes(job.status) ? (
+                        <button
+                          className="secondary"
+                          onClick={async () => {
+                            await api("/api/jobs/" + job.id + "/cancel", { method: "POST" });
+                            await refreshJobs();
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      ) : "—"}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -3790,6 +3835,7 @@ export default function Home() {
         />
       )}
       {view === "download" && <DownloadCenter catalog={catalog} />}
+      {view === "agent" && <AgentCenter apiBase={API_BASE} />}
       {view === "analysis" && (
         <AnalysisCenter catalog={catalog} refreshJobs={refreshJobs} openData={() => navigate({ view: "data" })} />
       )}

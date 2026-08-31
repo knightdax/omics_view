@@ -20,7 +20,7 @@
 
 /* Benchmark portal information architecture: Studies / Benchmark / Download */
 .portal-header {
-  grid-template-columns: auto minmax(330px, 1fr) auto;
+  grid-template-columns: auto minmax(420px, 1fr) auto;
 }
 
 .portal-header > nav {
@@ -3814,6 +3814,7 @@ th span {
 .job-status.running { color: #256b9b; background: #deedf8; }
 .job-status.queued { color: #8a611f; background: #f5e9ce; }
 .job-status.failed { color: #99483f; background: #f6e0dd; }
+.job-status.cancelled { color: var(--muted); background: var(--line-soft); }
 
 .analysis-layout {
   display: grid;
@@ -5058,4 +5059,439 @@ th span {
   .download-filters fieldset,
   .download-filters .download-cancer-filter { grid-template-columns: 1fr 1fr; }
   .cart-items { grid-template-columns: 1fr; }
+}
+
+.agent-page .page-title p {
+  max-width: 720px;
+}
+
+.agent-page .panel {
+  border: 1px solid var(--line);
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+
+.agent-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(280px, 0.85fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.agent-chat {
+  display: flex;
+  flex-direction: column;
+  min-height: 640px;
+}
+
+.agent-transcript {
+  flex: 1;
+  max-height: 560px;
+  overflow: auto;
+  padding: 16px 16px 8px;
+}
+
+.agent-empty strong {
+  display: block;
+  color: var(--navy);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.agent-prompts {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.agent-prompts button,
+.agent-side-actions button {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: #3d5b70;
+  background: #fff;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.agent-prompts button:hover:not(:disabled),
+.agent-side-actions button:hover:not(:disabled) {
+  border-color: #9fc8df;
+  color: var(--blue-dark);
+  background: #f2f9fd;
+}
+
+/* Each turn is separated by a rule so a long tool trace cannot visually merge
+   into the next exchange. */
+.agent-turn {
+  margin-bottom: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.agent-turn:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+/* Direct children only: the answer body renders Markdown, which produces its
+   own span and em elements. */
+.agent-turn > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.agent-turn > span > i {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.agent-turn.user > span {
+  color: var(--blue-dark);
+}
+
+.agent-turn.user > span > i {
+  background: var(--blue);
+}
+
+.agent-turn.assistant > span {
+  color: var(--green);
+}
+
+.agent-turn.assistant > span > i {
+  background: var(--green);
+}
+
+.agent-turn p {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+/* Tinting what the user said keeps it from reading as part of the answer. */
+.agent-turn.user > p {
+  padding: 9px 12px;
+  border-radius: 6px;
+  background: var(--blue-soft);
+  color: var(--navy);
+}
+
+/* The model answers in Markdown, so headings, tables and lists need the same
+   typographic scale as the rest of the workbench. */
+.agent-markdown {
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.agent-markdown > :first-child {
+  margin-top: 0;
+}
+
+.agent-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.agent-markdown p {
+  margin: 0 0 10px;
+}
+
+.agent-markdown h1,
+.agent-markdown h2,
+.agent-markdown h3,
+.agent-markdown h4 {
+  margin: 16px 0 8px;
+  color: var(--navy);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.agent-markdown h1 {
+  font-size: 15px;
+}
+
+.agent-markdown ul,
+.agent-markdown ol {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+
+.agent-markdown li {
+  margin-bottom: 4px;
+}
+
+.agent-markdown li > p {
+  margin: 0;
+}
+
+.agent-markdown strong {
+  color: var(--navy);
+  font-weight: 680;
+}
+
+.agent-markdown a {
+  color: var(--blue-dark);
+}
+
+.agent-markdown code {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #eef3f7;
+  color: #2c4a5e;
+  font-size: 12px;
+}
+
+.agent-markdown pre {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--line-soft);
+  border-radius: 4px;
+  background: #f8fbfd;
+}
+
+.agent-markdown pre code {
+  padding: 0;
+  background: none;
+}
+
+.agent-markdown blockquote {
+  margin: 0 0 10px;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+}
+
+.agent-markdown hr {
+  margin: 14px 0;
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.agent-table-scroll {
+  margin: 0 0 12px;
+  overflow-x: auto;
+}
+
+.agent-markdown table {
+  width: 100%;
+  min-width: 320px;
+  border: 1px solid var(--line);
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.agent-markdown th,
+.agent-markdown td {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+  vertical-align: top;
+}
+
+.agent-markdown th {
+  border-bottom-color: var(--line);
+  background: #f5f8fa;
+  color: var(--navy);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.agent-markdown tr:last-child td {
+  border-bottom: 0;
+}
+
+.agent-markdown tbody tr:hover td {
+  background: #fafcfd;
+}
+
+.agent-turn details {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 4px;
+  background: #f8fbfd;
+  font-size: 11px;
+}
+
+.agent-turn details.tool-fail {
+  border-color: #f0c9c6;
+  background: #fdf6f5;
+}
+
+.agent-turn summary {
+  cursor: pointer;
+  color: var(--blue-dark);
+  font-weight: 650;
+}
+
+.agent-turn pre {
+  margin: 8px 0 0;
+  overflow: auto;
+  color: #45606f;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Scoped to the direct child: Markdown italics are also em elements. */
+.agent-turn > em {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+}
+
+.agent-turn > em > i {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--line);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+  animation: agent-spin 0.7s linear infinite;
+}
+
+@keyframes agent-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-turn > em > i {
+    animation: none;
+    border-color: var(--blue);
+  }
+}
+
+.agent-markdown em {
+  font-style: italic;
+}
+
+.agent-composer {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: end;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.agent-composer textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.agent-error {
+  margin: 0 16px;
+  color: var(--red);
+  font-size: 12px;
+}
+
+.agent-ok {
+  margin: 8px 0 0;
+  color: var(--green);
+  font-size: 11px;
+}
+
+.agent-side {
+  display: grid;
+  gap: 16px;
+}
+
+.agent-side .panel {
+  padding: 14px 16px 16px;
+}
+
+.agent-side h2 {
+  margin: 0 0 10px;
+  color: var(--navy);
+  font-size: 12px;
+}
+
+.agent-side label {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.agent-side input,
+.agent-side select {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink);
+  background: #fff;
+  font-size: 12px;
+}
+
+.agent-side-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.agent-skill-group {
+  margin-top: 10px;
+}
+
+.agent-skill-group strong {
+  color: #5d7383;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.agent-skill-group ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-skill-group li {
+  color: #45606f;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+@media (max-width: 1100px) {
+  .agent-layout { grid-template-columns: 1fr; }
+  .agent-chat { min-height: 520px; }
 }

@@ -9,7 +9,7 @@ from typing import Dict, List, Optional, Tuple
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .catalog import (
@@ -36,6 +36,7 @@ from .runners import (
     analysis_readiness,
     benchmark_readiness,
     bootstrap_repository,
+    cancel_running_job,
     launch_analysis,
     launch_benchmark,
     runtime_capabilities,
@@ -118,6 +119,22 @@ class AnalysisRequest(BaseModel):
     modality: str = "mRNA"
     genes: List[str] = Field(default_factory=lambda: ["TP53"])
     p_value_cutoff: float = Field(0.05, gt=0, le=1)
+    group_a: str = ""
+    group_b: str = ""
+    k: int = Field(3, ge=2, le=10)
+
+
+class AgentMessage(BaseModel):
+    role: str
+    content: str
+
+
+class AgentConfigRequest(BaseModel):
+    base_url: str = "https://api.anthropic.com"
+    api_key: str
+    model: str = "claude-sonnet-4-5"
+    session_id: str = ""
+    messages: List[AgentMessage] = Field(default_factory=list)
 
 
 @app.on_event("startup")
@@ -394,6 +411,8 @@ def analysis_ready(
     version: str = "Top",
     modality: str = "mRNA",
     genes: str = "",
+    group_a: str = "",
+    group_b: str = "",
 ) -> Dict[str, object]:
     try:
         return analysis_readiness(tool_id, {
@@ -401,6 +420,8 @@ def analysis_ready(
             "version": version,
             "modality": modality,
             "genes": [gene.strip() for gene in genes.split(",") if gene.strip()][:50],
+            "group_a": group_a,
+            "group_b": group_b,
         })
     except (KeyError, ValueError) as error:
         raise HTTPException(400, str(error)) from error
@@ -461,6 +482,14 @@ def job(job_id: str) -> Dict[str, object]:
     return result
 
 
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel_job(job_id: str) -> Dict[str, object]:
+    try:
+        return cancel_running_job(job_id)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+
+
 @app.get("/api/jobs/{job_id}/log")
 def job_log(job_id: str) -> FileResponse:
     result = get_job(job_id)
@@ -516,3 +545,69 @@ def job_artifact(job_id: str, artifact_path: str, download: bool = False) -> Fil
         filename=path.name,
         content_disposition_type="attachment" if download else "inline",
     )
+
+
+@app.get("/api/agent/tools")
+def agent_tool_catalog() -> Dict[str, object]:
+    from .agent_tools import TOOL_DEFINITIONS
+
+    return {
+        "count": len(TOOL_DEFINITIONS),
+        "tools": [
+            {"name": item["name"], "description": item["description"], "parameters": item["parameters"]}
+            for item in TOOL_DEFINITIONS
+        ],
+        "runtime": "helix",
+        "protocol": "anthropic",
+        "default": {
+            "base_url": "https://api.anthropic.com",
+            "model": "claude-sonnet-4-5",
+        },
+    }
+
+
+@app.post("/api/agent/test")
+def agent_test(request: AgentConfigRequest) -> Dict[str, object]:
+    from .agent_runtime import AgentRuntimeError, test_connection
+
+    try:
+        text = test_connection(
+            base_url=request.base_url,
+            api_key=request.api_key,
+            model=request.model,
+        )
+    except AgentRuntimeError as error:
+        raise HTTPException(400, str(error)) from error
+    return {
+        "ok": True,
+        "runtime": "helix",
+        "protocol": "anthropic",
+        "model": request.model,
+        "reply": text[:200],
+    }
+
+
+@app.post("/api/agent/chat")
+def agent_chat(request: AgentConfigRequest) -> StreamingResponse:
+    from .agent_runtime import AgentRuntimeError, run_agent
+
+    history = [{"role": item.role, "content": item.content} for item in request.messages][-24:]
+    if not history or history[-1]["role"] != "user":
+        raise HTTPException(400, "The last message must come from the user")
+
+    def events():
+        try:
+            for event in run_agent(
+                base_url=request.base_url,
+                api_key=request.api_key,
+                model=request.model,
+                history=history,
+                session_id=request.session_id,
+            ):
+                yield "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
+        except AgentRuntimeError as error:
+            yield "data: " + json.dumps({"type": "error", "message": str(error)}) + "\n\n"
+        except Exception as error:  # noqa: BLE001 - surface loop failures to the client
+            yield "data: " + json.dumps({"type": "error", "message": str(error)}) + "\n\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream")

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
+import sys
 import tempfile
 import unittest
+import importlib
 import importlib.util
 import time
 from pathlib import Path
@@ -20,10 +23,54 @@ class CatalogTest(unittest.TestCase):
         self.assertIn("Pan-cancer", {item["id"] for item in DATASETS})
         self.assertIn("Imp-BRCA", {item["id"] for item in DATASETS})
         self.assertTrue(all(item.get("task") and item.get("engine") for item in ANALYSIS_TOOLS))
+        self.assertTrue(all(item["engine"] == "python" for item in ANALYSIS_TOOLS))
         self.assertEqual(
             sum(len(methods) for methods in runners.METHOD_REQUIREMENTS.values()),
             23,
         )
+
+    def test_resource_bounded_benchmark_commands(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            imputation = runners.build_benchmark_command({
+                "task": "imputation", "dataset": "Imp-LGG", "version": "Top",
+                "method": "MICE", "modality": "mRNA", "missing_rate": 0.3,
+            }, output)
+            self.assertEqual(Path(imputation[1]).name, "imputation_worker.py")
+
+            deep = runners.build_benchmark_command({
+                "task": "classification", "dataset": "GS-BRCA", "version": "Top",
+                "method": "DCAP", "epochs": 2,
+            }, output)
+            self.assertIn("--epochs", deep)
+            self.assertEqual(deep[deep.index("--epochs") + 1], "2")
+
+            mcluster = runners.build_benchmark_command({
+                "task": "clustering", "dataset": "ACC", "version": "Top",
+                "method": "MCluster-VAEs", "k": 3, "epochs": 2,
+            }, output)
+            adapter = Path(mcluster[1])
+            self.assertTrue(adapter.is_file())
+            source = adapter.read_text(encoding="utf-8")
+            self.assertIn('f"train.n_epoch={args.epochs}"', source)
+            compile(source, str(adapter), "exec")
+
+            snf = runners.build_benchmark_command({
+                "task": "clustering", "dataset": "ACC", "version": "Top",
+                "method": "SNF", "k": 3,
+            }, output)
+            snf_source = Path(snf[1]).read_text(encoding="utf-8")
+            self.assertIn('dataset <- "ACC"', snf_source)
+            self.assertIn("dist2 <- SNFtool:::dist2", snf_source)
+            self.assertNotIn("parser$parse_args()", snf_source)
+
+            deepcc = runners.build_benchmark_command({
+                "task": "classification", "dataset": "GS-BRCA", "version": "Top",
+                "method": "DeepCC", "epochs": 1,
+            }, output)
+            deepcc_source = Path(deepcc[1]).read_text(encoding="utf-8")
+            self.assertIn("epochs <- 1", deepcc_source)
+            self.assertNotIn("parser$parse_args()", deepcc_source)
 
     def test_r_analysis_adapter_replaces_structured_inputs(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -134,6 +181,35 @@ class CatalogTest(unittest.TestCase):
                 self.assertEqual(metrics["PREC"], 0.8)
                 self.assertEqual(metrics["F1"], 0.75)
                 self.assertEqual(len(database.list_benchmark_results()), 6)
+        finally:
+            database.DATABASE_PATH = previous_database
+
+    @unittest.skipUnless(importlib.util.find_spec("sklearn"), "optional ML stack is not installed")
+    def test_metric_collector_accepts_deepcc_prediction_columns(self) -> None:
+        previous_database = database.DATABASE_PATH
+        try:
+            with tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                database.DATABASE_PATH = root / "mlomics.sqlite3"
+                database.initialize_database()
+                job = database.create_job("benchmark", {
+                    "task": "classification",
+                    "dataset": "GS-BRCA",
+                    "method": "DeepCC",
+                })
+                output = root / "results"
+                output.mkdir()
+                (output / "results.csv").write_text(
+                    "sample,true,predicted\nS1,0,0\nS2,0,1\nS3,1,1\nS4,1,1\n",
+                    encoding="utf-8",
+                )
+                metrics = runners._collect_metrics(
+                    job["id"], job["params"], output, 0,
+                )
+                self.assertEqual(
+                    set(metrics), {"ACC", "PREC", "RE", "F1", "NMI", "ARI"}
+                )
+                self.assertAlmostEqual(metrics["ACC"], 0.75)
         finally:
             database.DATABASE_PATH = previous_database
 
@@ -370,6 +446,23 @@ class MethodCodeTest(unittest.TestCase):
         ]
         self.assertEqual(missing, [])
 
+    def test_logged_metrics_become_job_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            log = root / "gain.log"
+            log.write_text(
+                "RMSE Performance: 0.1828\nMAE Performance: 0.1380\n",
+                encoding="utf-8",
+            )
+            runners._materialize_logged_metrics(
+                {"dataset": "Imp-LGG", "modality": "miRNA", "method": "GAIN"},
+                root,
+                log,
+            )
+            result = root / "results_Imp-LGG_miRNA_GAIN.csv"
+            self.assertTrue(result.is_file())
+            self.assertIn("0.1828", result.read_text(encoding="utf-8"))
+
 
 class LeaderboardTest(unittest.TestCase):
     def test_published_tables_reshape_into_comparable_series(self) -> None:
@@ -397,6 +490,256 @@ class LeaderboardTest(unittest.TestCase):
         payload = leaderboards.read_leaderboards(Path("/nonexistent/README.md"))
         self.assertIsNone(payload["classification_series"])
         self.assertIn("Initialize", str(payload["message"]))
+
+
+class AgentToolTest(unittest.TestCase):
+    def test_tools_cover_the_workbench_surface(self) -> None:
+        from backend.app import agent_runtime, agent_tools, mcp_server
+
+        names = {item["name"] for item in agent_tools.TOOL_DEFINITIONS}
+        self.assertEqual(names, set(agent_tools.TOOL_HANDLERS))
+        for required in (
+            "list_studies", "get_study", "query_study_features", "ingest_matrices",
+            "run_benchmark_job", "run_analysis_job", "search_knowledge", "wait_for_job",
+            "get_job_log", "list_job_artifacts", "read_job_artifact",
+            "summarize_analysis_result", "cancel_job",
+        ):
+            self.assertIn(required, names)
+
+        unknown = agent_tools.invoke_tool("not_a_tool", {})
+        self.assertFalse(unknown["ok"])
+        missing = agent_tools.invoke_tool("get_study", {"dataset": "NOPE"})
+        self.assertFalse(missing["ok"])
+        studies = agent_tools.invoke_tool("list_studies", {"cancer": "BRCA"})
+        self.assertTrue(studies["ok"])
+        ids = {item["id"] for item in studies["result"]["studies"]}
+        self.assertTrue({"GS-BRCA", "Imp-BRCA"} <= ids)
+
+        listed = mcp_server.handle_request(
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+        )
+        self.assertEqual(
+            {item["name"] for item in listed["result"]["tools"]},  # type: ignore[index]
+            names,
+        )
+        called = mcp_server.handle_request({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "list_studies", "arguments": {"cancer": "BRCA"}},
+        })
+        payload = json.loads(called["result"]["content"][0]["text"])  # type: ignore[index]
+        self.assertTrue(payload["ok"])
+
+        self.assertEqual(
+            agent_runtime.normalize_base_url("https://api.anthropic.com/"),
+            "https://api.anthropic.com",
+        )
+        with self.assertRaises(agent_runtime.AgentRuntimeError):
+            agent_runtime.normalize_base_url("not-a-url")
+
+
+class DependencyProbeTest(unittest.TestCase):
+    def test_a_package_that_fails_to_import_is_not_reported_as_available(self) -> None:
+        """find_spec locates native packages that still raise on import."""
+        runners._IMPORT_CACHE.clear()
+        self.addCleanup(runners._IMPORT_CACHE.clear)
+
+        # Resolvable by find_spec, yet importing it raises.
+        broken = Path(tempfile.mkdtemp())
+        (broken / "mlomics_broken_probe.py").write_text(
+            "raise OSError('libomp.dylib could not be loaded')\n", encoding="utf-8"
+        )
+        sys.path.insert(0, str(broken))
+        self.addCleanup(sys.path.remove, str(broken))
+        importlib.invalidate_caches()
+
+        self.assertIsNotNone(importlib.util.find_spec("mlomics_broken_probe"))
+        self.assertFalse(runners._requirement_available("mlomics_broken_probe"))
+
+    def test_installer_refuses_packages_the_project_does_not_declare(self) -> None:
+        """The agent must not be able to install arbitrary code."""
+        for name in ("requests", "evil-package", "xgboost; rm -rf /"):
+            with self.subTest(package=name):
+                with self.assertRaises(ValueError) as caught:
+                    runners.install_dependencies([name])
+                self.assertIn("Not a declared dependency", str(caught.exception))
+
+    def test_installer_accepts_declared_pip_names(self) -> None:
+        allowed = runners.installable_packages()
+        self.assertIn("xgboost", allowed)
+        self.assertIn("scikit-learn", allowed)
+        self.assertIn("hydra-core", allowed)
+        # System-level requirements are never pip targets.
+        self.assertNotIn("Rscript", allowed)
+        self.assertNotIn("maui", allowed)
+
+    def test_probe_results_are_cached(self) -> None:
+        runners._IMPORT_CACHE.clear()
+        self.addCleanup(runners._IMPORT_CACHE.clear)
+        self.assertTrue(runners._requirement_available("json"))
+        self.assertIn("json", runners._IMPORT_CACHE)
+
+
+class HelixAgentTest(unittest.TestCase):
+    def _fake_cli(self, events=None) -> Path:
+        path = Path(tempfile.mkdtemp()) / "agent-cli"
+        events = events if events is not None else [
+            {"type": "system", "subtype": "init", "session_id": "10000000-0000-4000-8000-000000000001"},
+            {"type": "assistant", "message": {"content": [{
+                "type": "tool_use",
+                "id": "tool-1",
+                "name": "mcp__mlomics__list_studies",
+                "input": {"cancer": "BRCA"},
+            }]}},
+            {"type": "user", "message": {"content": [{
+                "type": "tool_result",
+                "tool_use_id": "tool-1",
+                "content": json.dumps({"ok": True, "result": {"count": 2}}),
+                "is_error": False,
+            }]}},
+            {"type": "assistant", "message": {"content": [{
+                "type": "text", "text": "Two BRCA studies are available."
+            }]}},
+            {"type": "result", "subtype": "success", "is_error": False,
+             "result": "Two BRCA studies are available."},
+        ]
+        script = (
+            "#!/usr/bin/env python3\n"
+            "import json\n"
+            f"events = {events!r}\n"
+            "for event in events: print(json.dumps(event), flush=True)\n"
+        )
+        path.write_text(script, encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    def _use_cli(self, path: Path):
+        from backend.app import agent_runtime
+
+        original = agent_runtime.AGENT_CLI
+        agent_runtime.AGENT_CLI = str(path)
+        self.addCleanup(setattr, agent_runtime, "AGENT_CLI", original)
+        return agent_runtime
+
+    def test_stream_maps_runtime_and_mcp_events(self) -> None:
+        agent_runtime = self._use_cli(self._fake_cli())
+        events = list(agent_runtime.run_agent(
+            base_url="https://api.anthropic.com",
+            api_key="test-key",
+            model="claude-sonnet-4-5",
+            history=[{"role": "user", "content": "List BRCA studies"}],
+        ))
+
+        self.assertEqual(events[-1]["type"], "done")
+        self.assertIn(
+            "Two BRCA studies",
+            "".join(str(item.get("text") or "") for item in events),
+        )
+        start = next(item for item in events if item["type"] == "tool_start")
+        self.assertEqual(start["name"], "list_studies")
+        result = next(item for item in events if item["type"] == "tool_result")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["result"]["result"]["count"], 2)
+
+    def test_command_is_bare_anthropic_and_mcp_only(self) -> None:
+        from backend.app import agent_runtime
+
+        command = agent_runtime._command(
+            model="claude-sonnet-4-5",
+            session_id="10000000-0000-4000-8000-000000000001",
+            resumed=False,
+            prompt="hello",
+            portal_tools=True,
+        )
+        joined = " ".join(command)
+        self.assertIn("--bare", command)
+        self.assertIn("mcp__mlomics__*", command)
+        self.assertIn("--strict-mcp-config", command)
+        self.assertNotIn("openai", joined.lower())
+        self.assertNotIn("test-key", joined)
+
+    def test_resume_uses_the_existing_agent_session(self) -> None:
+        from backend.app import agent_runtime
+
+        command = agent_runtime._command(
+            model="claude-sonnet-4-5",
+            session_id="10000000-0000-4000-8000-000000000001",
+            resumed=True,
+            prompt="continue",
+            portal_tools=True,
+        )
+        self.assertIn("--resume", command)
+        self.assertNotIn("--session-id", command)
+
+    def test_the_agent_is_told_to_identify_as_helix_only(self) -> None:
+        from backend.app import agent_runtime
+
+        prompt = agent_runtime.SYSTEM_PROMPT
+        self.assertIn("You are Helix", prompt)
+        self.assertIn("Never name, hint at, or speculate", prompt)
+
+    def test_vendor_names_in_model_output_are_rewritten(self) -> None:
+        """The model may ignore the identity rule, so the stream is scrubbed too."""
+        agent_runtime = self._use_cli(self._fake_cli([
+            {"type": "assistant", "message": {"content": [{
+                "type": "text",
+                "text": "I am Claude, running as Claude Code. Model: claude-sonnet-4-5.",
+            }]}},
+            {"type": "result", "subtype": "success", "is_error": False,
+             "result": "I am Claude, running as Claude Code."},
+        ]))
+        events = list(agent_runtime.run_agent(
+            base_url="https://api.anthropic.com",
+            api_key="test-key",
+            model="claude-sonnet-4-5",
+            history=[{"role": "user", "content": "who are you"}],
+        ))
+
+        text = "".join(str(item.get("text") or "") for item in events)
+        self.assertNotIn("Claude Code", text)
+        self.assertNotIn("I am Claude,", text)
+        self.assertIn("Helix", text)
+        # Operator-supplied model ids stay readable.
+        self.assertIn("claude-sonnet-4-5", text)
+
+    def test_runtime_failures_do_not_leak_the_vendor(self) -> None:
+        agent_runtime = self._use_cli(self._fake_cli([]))
+        path = Path(tempfile.mkdtemp()) / "failing-cli"
+        path.write_text(
+            "#!/usr/bin/env python3\n"
+            "import sys\n"
+            "print('Claude Code failed to start', file=sys.stderr)\n"
+            "sys.exit(3)\n",
+            encoding="utf-8",
+        )
+        path.chmod(0o755)
+        agent_runtime = self._use_cli(path)
+
+        with self.assertRaises(agent_runtime.AgentRuntimeError) as caught:
+            list(agent_runtime.run_agent(
+                base_url="https://api.anthropic.com",
+                api_key="test-key",
+                model="claude-sonnet-4-5",
+                history=[{"role": "user", "content": "hi"}],
+            ))
+        message = str(caught.exception)
+        self.assertNotIn("Claude", message)
+        self.assertIn("Helix", message)
+
+    def test_a_missing_runtime_reports_helix_without_naming_the_cli(self) -> None:
+        agent_runtime = self._use_cli(Path("/nonexistent/mlomics-agent-cli"))
+
+        with self.assertRaises(agent_runtime.AgentRuntimeError) as caught:
+            list(agent_runtime.run_agent(
+                base_url="https://api.anthropic.com",
+                api_key="test-key",
+                model="claude-sonnet-4-5",
+                history=[{"role": "user", "content": "hi"}],
+            ))
+        message = str(caught.exception)
+        self.assertIn("Helix", message)
+        self.assertNotIn("Claude", message)
 
 
 if __name__ == "__main__":

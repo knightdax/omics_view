@@ -15,6 +15,8 @@ resources, published leaderboards, and job logs.
   benchmark runs.
 - **Download** — Filter published CSV files by cancer, task, study, scale, and
   omics type. Initial downloads are cached locally.
+- **Agent** — Run study, ingest, query, benchmark, analysis, and job workflows
+  through Helix, the portal agent, and its MCP tools.
 
 Explore, Analysis, and Resources operate on a selected study. Data and Runs
 provide dataset management and job monitoring.
@@ -30,6 +32,7 @@ Each view has a stable URL that supports sharing, refresh, and browser history:
 | `/studies/{study}/explore` · `/results` | Feature query and results |
 | `/benchmark/{task}` · `/benchmark/{task}/{study}` | Methods, metrics, and published results by task |
 | `/download` | Dataset downloads |
+| `/agent` | Language-model agent with portal tools |
 | `/analysis` · `/resources` · `/data` · `/runs` | Analysis, resources, data management, and job logs |
 
 ## Architecture
@@ -77,8 +80,15 @@ docker compose up --build
 For a single-host Linux deployment with persistent Docker volumes:
 
 ```bash
-docker compose -f docker-compose.production.yml up -d --build
+sudo ./scripts/install-server-dependencies.sh
+MLOMICS_PUBLIC_URL=http://your-server ./scripts/deploy-server.sh
 ```
+
+The dependency script supports Debian/Ubuntu and RHEL-compatible hosts. It
+installs Docker Engine, Compose v2, Git, and curl when needed, and provisions
+swap on small hosts. Python, R, Node.js, machine-learning, and agent runtime
+dependencies remain pinned inside the production images. Re-deployment keeps
+the `mlomics_data` and `mlomics_runtime` volumes.
 
 Production deployments access the backend through same-origin `/api`. If the
 frontend is hosted on a separate domain, set `MLOMICS_CORS_ORIGINS` to that
@@ -134,17 +144,55 @@ Core ingestion and retrieval do not require NumPy or pandas.
 
 `backend/requirements.txt` defines the base local environment. The production
 container also installs the CPU builds of TensorFlow, PyTorch, PyTorch
-Geometric, and Hydra from `backend/requirements-ml.txt`, together with Rscript.
-The runtime detects the MAUI source bundled with the official repository.
+Geometric, and Hydra from `backend/requirements-ml.txt`, together with Rscript
+and the declared CRAN, Bioconductor, and DeepCC packages.
 
-Analysis jobs use structured study, scale, omics, gene, and P-value parameters.
-R tools execute parameterized copies of official scripts and collect generated
-PDF and image artifacts. The Python KEGG workflow produces differential
-expression tables, volcano plots, and enrichment results. Benchmark results are
-read from completed local jobs rather than placeholder values.
+All 15 downstream tools run through one Python engine with structured study,
+scale, omics, gene, group contrast, cluster count, and P-value parameters.
+Outputs include machine-readable summaries, tables, and plots. Network-backed
+enrichment failures are reported as warnings without discarding valid local
+differential-expression or survival results.
+
+Classical classification and imputation use resource-bounded adapters.
+Deep-method embeddings and fixed-path upstream outputs are normalized into the
+same metric and artifact format. R benchmark methods remain the official
+implementations and are checked for their individual R packages before launch.
 
 See [docs/coverage-audit.md](docs/coverage-audit.md) for the implementation
 coverage matrix.
+
+## Helix agent
+
+Helix is the portal agent. Open `/agent` and set an Anthropic-compatible base
+URL, API key, and model. The key is stored only in the browser.
+
+Helix owns planning, context management, tool calls, and response generation. A
+local stdio MCP server exposes the portal's study, download, ingestion,
+feature-query, benchmark, analysis, knowledge, leaderboard, and job tools.
+Shell and file-editing tools are disabled for portal sessions; only
+`mcp__mlomics__*` tools are allowed. Helix therefore cannot run arbitrary
+commands. Where a real action is needed it goes through a scoped tool:
+`install_dependencies` installs missing Python packages, but only those this
+project already declares. Additional scoped tools install declared R packages
+or the allow-listed `r`, `libomp`, and `libpng` Homebrew formulas. Helix can read bounded
+job logs and text artifacts, summarize analysis results, and cancel active
+subprocess jobs; it cannot read arbitrary local files.
+
+Helix is presented to users by name only. The runtime never reports the
+underlying model or vendor, and any such reference in CLI diagnostics or model
+output is rewritten before it reaches the browser.
+
+### Runtime prerequisite
+
+Helix delegates execution to a local agent CLI, which must be on `PATH`. It is
+resolved as `claude` unless `MLOMICS_AGENT_CLI` overrides the binary name:
+
+```bash
+claude --version   # 2.1 or later
+```
+
+The backend container installs this runtime. A host installation is needed only
+when the backend itself runs directly on the host.
 
 ## Verification
 
