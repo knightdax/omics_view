@@ -298,10 +298,10 @@
 
   <section>
     <h2><span class="num">01</span>怎么用这份文档</h2>
-    <p>开两个标签页：左边正式站点，右边原型。按第 3 节从上往下走，每一行都写清楚了「原型里怎么做」和「应该看到什么」。看到的内容和预期一致就在第 7 节记一笔，不一致就记下差异，这是我们最需要的信息。</p>
-    <p>如果只想先看效果，直接跳到第 4 节的十分钟动线。</p>
+    <p>开两个标签页：左边正式站点，右边原型。按第 3 节从上往下走，每一行都写清楚了「原型里怎么做」和「应该看到什么」。看到的内容和预期一致就在第 8 节记一笔，不一致就记下差异，这是我们最需要的信息。</p>
+    <p>如果只想先看效果，直接跳到第 5 节的十分钟动线。</p>
     <div class="callout">
-      <b>先说清楚原型的性质。</b>它是一个设计原型：数据是 2026 年 12 月的本地快照，所有「运行」都是脚本化的演示流程，不连接计算后端，不产生真实的计算结果。验收的是<strong>流程与信息是否覆盖</strong>，不是算得对不对。第 6 节列出了明确不在范围内的项目。
+      <b>先说清楚原型的性质。</b>它是一个设计原型：数据是 2026 年 12 月的本地快照，所有「运行」都是脚本化的演示流程，不连接计算后端，不产生真实的计算结果。验收的是<strong>流程与信息是否覆盖</strong>，不是算得对不对。第 7 节列出了明确不在范围内的项目。
     </div>
   </section>
 
@@ -464,7 +464,35 @@
   </section>
 
   <section>
-    <h2><span class="num">04</span>十分钟演示动线</h2>
+    <h2><span class="num">04</span>用一句话驱动</h2>
+    <p>每个视图都能从中间的输入框发起，不必先点导航。下面是常用说法，可以直接复制；斜杠命令是等价的快捷方式。</p>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>你想做的事</th><th>直接输入</th><th>会打开</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>查一个基因在所有样本里的值</td><td><code>查 ESR1 在 BRCA 里的表达</code></td><td>查询页签：统计、分布、逐样本表、导出</td></tr>
+          <tr><td>看两个基因是否相关</td><td><code>查 ESR1 和 GREB1 的相关性</code></td><td>查询页签：散点与 Pearson r</td></tr>
+          <tr><td>下载一批矩阵</td><td><code>下载 BRCA 的 Top 甲基化数据</code></td><td>下载页签：已筛选并加入清单，可直接开始批量下载</td></tr>
+          <tr><td>跑一个模型</td><td><code>在 BRCA 上跑 XGBoost</code></td><td>任务页签：参数、日志、产物</td></tr>
+          <tr><td>跑一个下游分析</td><td><code>跑 GO 富集</code> / <code>跑热图</code></td><td>任务页签：参数、日志、产物</td></tr>
+          <tr><td>看基准排名</td><td><code>跑表型轨道，按 Macro-F1 排名</code></td><td>基准页签与排名表</td></tr>
+          <tr><td>和论文对照</td><td><code>为什么本地 PAM50 模型比论文低？</code></td><td>对比页签：本地与发表值</td></tr>
+          <tr><td>看某个队列能做什么</td><td><code>BRCA 现在能跑什么？</code></td><td>该队列的可用任务与建议下一步</td></tr>
+          <tr><td>列出全部队列</td><td><code>看看有哪些队列</code></td><td>33 个队列的明细表</td></tr>
+          <tr><td>查基因映射</td><td><code>ESR1 的 STRING 编号</code></td><td>资源页签，已筛选到该基因</td></tr>
+          <tr><td>追踪一个任务</td><td><code>打开任务 dm1001</code> / <code>最近的任务</code></td><td>任务页签：日志与产物</td></tr>
+          <tr><td>排查失败</td><td><code>还有失败的运行吗？</code></td><td>失败诊断与归档</td></tr>
+          <tr><td>导入数据</td><td><code>把还没有本地矩阵的队列索引好</code></td><td>确认门，确认后覆盖矩阵更新</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">斜杠命令：<code>/query</code> <code>/run</code> <code>/download</code> <code>/analyze</code> <code>/compare</code> <code>/jobs</code> <code>/ingest</code> <code>/diagnose</code>。在输入框键入 <code>/</code> 会列出候选。</p>
+  </section>
+
+  <section>
+    <h2><span class="num">05</span>十分钟演示动线</h2>
     <p>按这个顺序走一遍，能看到原型的全部交互形态：对话、计划、确认门、产物、后台任务、语言切换、状态复位。</p>
     <ol class="steps">
       <li><span class="do">打开原型首页，右侧已经是总览</span><span class="see">33 个队列、10,651 名肿瘤患者、296 个矩阵、54 个基准结果集</span></li>
@@ -483,7 +511,7 @@
   </section>
 
   <section>
-    <h2><span class="num">05</span>原型比正式站点多出来的能力</h2>
+    <h2><span class="num">06</span>原型比正式站点多出来的能力</h2>
     <p>这些不是界面美化，而是正式站点目前没有的信息结构。如果它们对你有用，请在验收记录里单独标注。</p>
     <div class="caps">
       <div class="cap"><b>四条基准轨道</b><span>表型、亚型、生存、重建，取代原来的三个任务页签。</span><em>13 个冻结任务</em></div>
@@ -498,7 +526,7 @@
   </section>
 
   <section>
-    <h2><span class="num">06</span>不在本次验收范围</h2>
+    <h2><span class="num">07</span>不在本次验收范围</h2>
     <p>以下是有意为之，不是缺陷。验收时如果遇到，请按这一节的口径记录，不必作为问题提交。</p>
     <ul class="scope">
       <li><span class="tag out">不连后端</span><span>原型的「运行」是脚本化演示，不提交真实任务，不产生真实计算结果。</span></li>
@@ -512,7 +540,7 @@
   </section>
 
   <section>
-    <h2><span class="num">07</span>验收记录</h2>
+    <h2><span class="num">08</span>验收记录</h2>
     <p>边验边填。填写内容只保存在你自己的浏览器里；需要发给我们可以点「复制为文本」，直接粘贴到邮件或群里。</p>
     <div class="record-tools">
       <button type="button" id="copy">复制为文本</button>
@@ -530,7 +558,7 @@
   </section>
 
   <section>
-    <h2><span class="num">08</span>反馈什么最有价值</h2>
+    <h2><span class="num">09</span>反馈什么最有价值</h2>
     <p>三类信息对我们最重要，按优先级排列：</p>
     <ol class="steps">
       <li><span class="do">覆盖缺口：正式站点能做、原型做不到的事</span><span class="see">请写清你在正式站点的哪个页面、做什么操作，期望在原型里得到什么。</span></li>
