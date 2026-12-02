@@ -155,7 +155,6 @@ function showAgent(open){
 }
 
 document.addEventListener("DOMContentLoaded",()=>{
-  showAgent(false);
   $(".agent-toggle").onclick=()=>{const open=document.body.classList.contains("agent-hidden");showAgent(open);if(open)input.focus();};
   $(".close-agent").onclick=()=>{ showAgent(false); $(".agent-toggle").focus(); };
   $(".session-picker").addEventListener("click",e=>{if(e.target.closest("[data-session]"))$(".session-picker").open=false;});

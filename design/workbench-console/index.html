@@ -5,14 +5,15 @@
   <meta name="theme-color" content="#233e58">
   <title>MLOmics Atlas · Research Workspace</title>
   <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="atlas.css">
-</head><body class="agent-hidden">
+</head><body>
 <div class="app">
 <header class="mast">
   <a class="brand" href="#overview" data-open="overview" aria-label="MLOmics Atlas"><span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span>MLOmics <span class="brand-atlas">Atlas</span></a>
+  <button class="agent-toggle" type="button" aria-expanded="true" aria-controls="helix-panel"><span data-i18n="Helix console">Helix console</span></button>
   <div class="mast-tools"><span class="mock-label"><i></i><span data-i18n="Demo data">Demo data</span></span><div class="lang" id="lang" role="group">
             <button type="button" data-lang="en">EN</button>
             <button type="button" data-lang="zh">中文</button>
-          </div><button class="agent-toggle" type="button" aria-expanded="false" aria-controls="helix-panel"><span data-i18n="Helix console">Helix console</span></button></div>
+          </div></div>
 </header>
 <div class="navigation"><nav class="nav" id="nav">
         <a class="active" href="#" data-view="overview"><span data-i18n="Browse data">Browse data</span></a>
@@ -34,7 +35,6 @@
         <button class="session" data-session="esca"><i class="dot ok"></i><span data-i18n="ESCA clustering">ESCA clustering</span></button>
         <button class="session" data-session="pfi"><i class="dot fail"></i><span data-i18n="BRCA PFI · survival">BRCA PFI · survival</span></button>
       </div></details><span id="thread-title"></span></div>
-<div class="log" id="log" role="log"></div>
 <div class="mode-strip"><div class="autonomy" id="autonomy" data-i18n-title="How much Helix may do without asking" title="How much Helix may do without asking">
             <button data-mode="ask" data-i18n="Ask first">Ask first</button>
             <button data-mode="auto" class="active" data-i18n="Run plan">Run plan</button>
@@ -47,6 +47,7 @@
           <button class="btn solid small" type="submit" id="send"><span data-i18n="Send">Send</span> <kbd>↵</kbd></button>
         </div>
       </form>
+<div class="log" id="log" role="log"></div>
 </aside>
 </div>
 <script src="data.js"></script><script src="volcano.js"></script><script src="i18n.js"></script><script src="atlas.js"></script><script src="app.js"></script><script src="workflows.js"></script>
