@@ -386,3 +386,76 @@ window.EXTERNAL_RESULTS = window.TRACKS.reduce(
   (sum, track) => sum + track.tasks.reduce((n, task) => n + (task.external ? task.external.length : 0), 0), 0);
 window.LOCAL_RESULTS = window.TRACKS.reduce(
   (sum, track) => sum + track.tasks.reduce((n, task) => n + (task.local ? task.local.length : 0), 0), 0);
+
+/* ---------------- Tissue composition (Fig. 1c) ---------------- */
+
+// Tumour patients and solid-tissue-normal patients per category. Paired patients are the
+// subset of normals with a matched tumour profile, so they are counted inside `normal`.
+window.TISSUE = [
+  { id: "Gene", tumour: 9825, normal: 713 },
+  { id: "miRNA", tumour: 9888, normal: 653 },
+  { id: "Isoform", tumour: 9855, normal: 653 },
+  { id: "Methyl", tumour: 9155, normal: 731 },
+  { id: "CNV", tumour: 10199, normal: null },
+  { id: "RPPA", tumour: 7550, normal: 31 },
+];
+window.PAIRED_PATIENTS = 713;
+
+/* ---------------- Provenance and validation (Fig. 2b, 4i, 5c) ---------------- */
+
+// The identifier chain that maps a matrix row back to the file it came from.
+window.PROVENANCE = ["Patient", "Sample", "Vial", "Aliquot", "source_id", "GDC file UUID"];
+
+window.VALIDATION = {
+  // Every derived-view entry compared against the Full matrix it projects.
+  comparedEntries: 2354232511,
+  completeFiles: 404,
+  completeEntries: 2348190874,
+  sampledEntries: 6041637,
+  directEntries: 1079547,
+  directFiles: 284,
+  mismatches: 0,
+  tolerance: "1e-9",
+};
+
+/* ---------------- View relations and probe space (Fig. 5a, 4e) ---------------- */
+
+// How often a smaller view is a strict subset of the larger one, across cancers that
+// carry both views.
+window.VIEW_RELATIONS = [
+  { from: "Top", to: "Aligned", cancers: 31, of: 32 },
+  { from: "Aligned", to: "Full", cancers: 32, of: 32 },
+  { from: "Top", to: "Full", cancers: 31, of: 31 },
+];
+
+window.PROBE_SPACE = [
+  { label: "HM450 reference", probes: 419551 },
+  { label: "BRCA Full (HM450)", probes: 403005 },
+  { label: "OV Full (HM27)", probes: 23793 },
+  { label: "GBM Full (HM27)", probes: 23851 },
+];
+
+/* ---------------- Missingness and zero structure (Fig. 4a-c, 4h, 5e) ---------------- */
+
+window.MISSINGNESS = [
+  { id: "Gene", zero: "26–48%", note: "all genes" },
+  { id: "Gene PC", zero: "14–15%", note: "protein-coding only" },
+  { id: "miRNA", zero: "65–69%", note: "Na 2.4–4.7%" },
+  { id: "Isoform", zero: "—", note: "GBM: 267 measured, 269 without an isoform row" },
+  { id: "Methyl", zero: "—", note: "beta in [0, 1]; 2.4–4.7% below 0.05" },
+  { id: "CNV", zero: "—", note: "diploid = 2" },
+  { id: "RPPA", zero: "—", note: "negative values occur" },
+];
+
+/* ---------------- External implementations under the common protocol (Fig. 6c) ---------------- */
+
+window.EXTERNAL_PROTOCOL = [
+  { task: "BRCA PAM50", metric: "Macro-F1", best: ["MLP", 0.823], external: ["CustOmics", 0.769] },
+  { task: "BRCA PFI", metric: "Uno C-index (3 y)", best: ["RNA Coxnet", 0.608], external: ["CustOmics", 0.571] },
+  { task: "BRCA clustering", metric: "ARI", best: ["AE k-means", 0.309], external: ["NEMO", 0.265] },
+  { task: "ESCA clustering", metric: "ARI", best: ["SNF", 0.978], external: ["NEMO", 1.0] },
+  { task: "ESCA histology", metric: "Macro-F1", best: ["Logistic regression", 0.994], external: ["MOGONET", 0.861] },
+];
+
+// Minimum-class screen every label set had to pass before it was published.
+window.LABEL_SCREEN = "at least 2 classes · at least 10 patients in the smallest class · at least 50 labelled patients · at least 95% label coverage";

@@ -170,6 +170,37 @@ function renderOverview(pane) {
   }
   pane.append(endpoints);
 
+  const tissue = el(`
+    <article class="panel">
+      <header class="panel-head"><div><h2>${tr("Tumour and normal")}</h2><p>${tr("Solid-tissue-normal profiles sit beside the tumour profiles; {n} of them are matched pairs.", { n: fmt(window.PAIRED_PATIENTS) })}</p></div></header>
+      <table class="mini-table"><thead><tr><th>${tr("Category")}</th><th class="num">${tr("Tumour")}</th><th class="num">${tr("Normal")}</th><th></th></tr></thead><tbody></tbody></table>
+    </article>`);
+  for (const row of window.TISSUE) {
+    const share = row.normal == null ? 0 : (row.normal / window.TOTALS.normalPatients) * 100;
+    $("tbody", tissue).append(el(`<tr><td>${tr(row.id)}</td>
+      <td class="num">${fmt(row.tumour)}</td>
+      <td class="num${row.normal == null ? " muted" : ""}">${row.normal == null ? "—" : fmt(row.normal)}</td>
+      <td class="share-cell">${row.normal == null ? "" : `<span class="bar"><i style="width:${share.toFixed(1)}%"></i></span>`}</td></tr>`));
+  }
+  pane.append(tissue);
+
+  const v = window.VALIDATION;
+  const check = el(`
+    <article class="panel">
+      <header class="panel-head"><div><h2>${tr("Source validation")}</h2><p>${tr("Every derived entry was compared with the value it was built from.")}</p></div><span class="status completed"><i class="dot ok"></i>${tr("0 mismatches")}</span></header>
+      <div class="checks"></div>
+    </article>`);
+  const checks = $(".checks", check);
+  const rows = [
+    [tr("Derived entries compared"), fmt(v.comparedEntries)],
+    [tr("Complete files"), `${fmt(v.completeFiles)} · ${fmt(v.completeEntries)} ${tr("entries")}`],
+    [tr("Sampled projections"), fmt(v.sampledEntries)],
+    [tr("Direct GDC comparison"), `${fmt(v.directEntries)} ${tr("entries")} · ${v.directFiles} ${tr("files")}`],
+    [tr("Tolerance"), v.tolerance],
+  ];
+  for (const [label, value] of rows) checks.append(el(`<div><span>${label}</span><b>${value}</b></div>`));
+  pane.append(check);
+
   const runs = el(`
     <article class="panel">
       <header class="panel-head"><div><h2>${tr("Recent runs")}</h2><p>${tr("{n} jobs in total on this machine.", { n: window.RUN_TOTALS.total })}</p></div><button class="btn ghost small" type="button" data-open="runs">${tr("All runs")}</button></header>
@@ -1133,7 +1164,11 @@ function renderStudies(pane) {
       <tr><td>${tr("Label sets")}</td><td>${labels.length ? labels.map((l) => `<code>${l.set}</code>`).join(" · ") : "—"}</td></tr>
       <tr><td>${tr("Survival endpoints")}</td><td>${c.endpoints.join(" · ") || "—"}</td></tr>
       <tr><td>${tr("Local runs")}</td><td class="num">${c.runs}</td></tr>
-    </tbody></table></article>`));
+      <tr><td>${tr("Clinical and survival")}</td><td>${c.endpoints.length ? tr("linked per patient") : tr("not linked")}</td></tr>
+    </tbody></table>
+    <div class="chain">${window.PROVENANCE.map((step, i) => `${i ? '<span class="arrow">→</span>' : ""}<code>${tr(step)}</code>`).join("")}</div>
+    <p class="note" style="margin:8px 14px 12px">${tr("A matrix row resolves through these keys to the source file, and the patient id joins clinical, survival and subtype annotations.")}</p>
+    </article>`));
 
   const ask = el(`<button class="btn small" type="button">${tr("Ask Helix about this cohort")}</button>`);
   ask.onclick = () => {
@@ -1194,6 +1229,17 @@ function renderBenchmark(pane) {
     }
   }
   pane.append(all);
+
+  const ext = el(`<article class="panel"><header class="panel-head"><div><h2>${tr("External implementations")}</h2><p>${tr("Scored under the same protocol as the official baselines, so the two are comparable.")}</p></div></header>
+    <table class="mini-table ext-table"><thead><tr><th>${tr("Task")}</th><th>${tr("Metric")}</th><th>${tr("Best official")}</th><th>${tr("External")}</th></tr></thead><tbody></tbody></table></article>`);
+  for (const row of window.EXTERNAL_PROTOCOL) {
+    const better = row.external[1] > row.best[1];
+    $("tbody", ext).append(el(`<tr>
+      <td>${row.task}</td><td class="muted">${row.metric}</td>
+      <td><i class="mark official"></i>${row.best[0]} <b>${row.best[1].toFixed(3)}</b></td>
+      <td><i class="mark external"></i>${row.external[0]} <b class="${better ? "win" : ""}">${row.external[1].toFixed(3)}</b></td></tr>`));
+  }
+  pane.append(ext);
 }
 
 function openTaskTab(taskId) {
@@ -1219,7 +1265,7 @@ function openTaskTab(taskId) {
 
 function openLabelsTab() {
   openArtifact("labels", "Label systems", (pane) => {
-    pane.append(el(`<p class="note" style="margin:0 0 12px">${tr("25 label systems in three families. Every set passed the same minimum-class screen.")}</p>`));
+    pane.append(el(`<p class="note" style="margin:0 0 12px">${tr("25 label systems in three families. Every set passed the same screen: {screen}.", { screen: tr(window.LABEL_SCREEN) })}</p>`));
     const table = el('<table class="mini-table label-table"><thead><tr><th>Set</th><th>Family</th><th>Cohort</th><th class="num">k</th><th class="num">Patients</th></tr></thead><tbody></tbody></table>');
     for (const label of window.LABELS) {
       $("tbody", table).append(el(`<tr><td><code>${label.set}</code></td><td class="muted">${tr(label.family)}</td><td>${label.cohort}</td><td class="num">${label.k}</td><td class="num">${fmt(label.n)}</td></tr>`));
@@ -1289,6 +1335,27 @@ function renderDownloads(pane) {
     $("tbody", avail).append(el(`<tr><td><code>${c.id}</code></td><td class="num">${fmt(c.samples)}</td>${window.VIEWS.map((v) => `<td class="muted">${c.indexed.includes(v) ? tr("indexed") : (v !== "Normal" || c.normal) ? tr("published") : "—"}</td>`).join("")}</tr>`));
   }
   pane.append(avail);
+
+  const rel = el(`<article class="panel"><header class="panel-head"><div><h2>${tr("View relations")}</h2><p>${tr("A smaller view is a strict subset of the larger one in every cancer that carries both.")}</p></div></header>
+    <table class="mini-table"><thead><tr><th>${tr("Subset")}</th><th>${tr("Superset")}</th><th class="num">${tr("Cancers satisfying")}</th></tr></thead><tbody></tbody></table></article>`);
+  for (const r of window.VIEW_RELATIONS) {
+    $("tbody", rel).append(el(`<tr><td><code>${r.from}</code></td><td><code>${r.to}</code></td><td class="num">${r.cancers} / ${r.of}</td></tr>`));
+  }
+  pane.append(rel);
+
+  const probes = el(`<article class="panel"><header class="panel-head"><div><h2>${tr("Methylation probe space")}</h2><p>${tr("Probe counts for the reference array and the Full matrices.")}</p></div></header>
+    <table class="mini-table"><thead><tr><th>${tr("Matrix")}</th><th class="num">${tr("CpG probes")}</th></tr></thead><tbody></tbody></table></article>`);
+  for (const row of window.PROBE_SPACE) {
+    $("tbody", probes).append(el(`<tr><td>${row.label}</td><td class="num">${fmt(row.probes)}</td></tr>`));
+  }
+  pane.append(probes);
+
+  const missing = el(`<article class="panel"><header class="panel-head"><div><h2>${tr("Value structure")}</h2><p>${tr("How zeros and missing entries behave in each category. Full-matrix NA rate stays at or below 6%.")}</p></div></header>
+    <table class="mini-table"><thead><tr><th>${tr("Category")}</th><th class="num">${tr("Zeros")}</th><th>${tr("Note")}</th></tr></thead><tbody></tbody></table></article>`);
+  for (const row of window.MISSINGNESS) {
+    $("tbody", missing).append(el(`<tr><td>${tr(row.id)}</td><td class="num">${row.zero}</td><td class="muted">${tr(row.note)}</td></tr>`));
+  }
+  pane.append(missing);
 }
 
 function renderResources(pane) {

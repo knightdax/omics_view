@@ -785,3 +785,25 @@ tr.sel td { background: var(--rust-soft); }
 .clickable:hover .ask-cell button, .clickable:focus-within .ask-cell button { visibility: visible; }
 .rank-table td, .rank-table th { padding-top: 6px; padding-bottom: 6px; }
 .label-table tr.group td { color: var(--muted); background: #fbfaf8; font-size: 11px; }
+
+/* ---------- Validation, provenance and structure panels ---------- */
+
+.checks { display: grid; gap: 0; padding: 4px 14px 12px; }
+.checks > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line-2); }
+.checks > div:last-child { border-bottom: 0; }
+.checks span { color: var(--muted); font-size: 11.5px; }
+.checks b { font-family: var(--mono); font-size: 11.5px; font-weight: 500; text-align: right; }
+
+.chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 14px 0; padding: 9px 10px; border: 1px solid var(--line-2); border-radius: 5px; background: #fbfaf8; }
+.chain code { padding: 2px 6px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); font-size: 10.5px; }
+.chain .arrow { color: var(--faint); font-size: 10px; }
+
+.share-cell { width: 96px; }
+.share-cell .bar { width: 84px; margin: 0; }
+.share-cell .bar i { background: #cfccc2; }
+
+.mark { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; vertical-align: middle; }
+.mark.official { border: 1.5px solid var(--ink); background: var(--panel); }
+.mark.external { background: var(--rust); }
+.ext-table b { margin-left: 4px; font-family: var(--mono); font-weight: 500; }
+.ext-table b.win { color: var(--rust); }
