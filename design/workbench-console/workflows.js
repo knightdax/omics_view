@@ -798,3 +798,414 @@ function downloadText(name, text) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/* ---------- Chat-driven intents ---------- */
+
+const COHORT_ALIASES = {
+  "GS-BRCA": "BRCA", "GS-COAD": "COAD", "GS-GBM": "GBM", "GS-LGG": "LGG", "GS-OV": "OV",
+  "IMP-BRCA": "BRCA", "IMP-COAD": "COAD", "IMP-GBM": "GBM", "IMP-LGG": "LGG", "IMP-OV": "OV",
+};
+
+function detectCohorts(text) {
+  const upper = text.toUpperCase();
+  const found = [];
+  for (const cohort of window.COHORTS) {
+    const pattern = new RegExp("(^|[^A-Z0-9])" + cohort.id + "($|[^A-Z0-9])");
+    if (pattern.test(upper) && !found.includes(cohort.id)) found.push(cohort.id);
+  }
+  for (const [alias, id] of Object.entries(COHORT_ALIASES)) {
+    const pattern = new RegExp("(^|[^A-Z0-9])" + alias + "($|[^A-Z0-9])");
+    if (pattern.test(upper) && !found.includes(id)) found.push(id);
+  }
+  return found;
+}
+
+function detectView(text) {
+  const t = text.toLowerCase();
+  if (/正常|normal/.test(t)) return "Normal";
+  if (/aligned/.test(t)) return "Aligned";
+  if (/full|完整/.test(t)) return "Full";
+  if (/top|精简/.test(t)) return "Top";
+  if (/original|原始/.test(t)) return "Full";
+  return null;
+}
+
+function detectCategory(text) {
+  const t = text.toLowerCase();
+  if (/甲基化|methyl/.test(t)) return "Methyl";
+  if (/isoform/.test(t)) return "Isoform";
+  if (/mirna|microrna/.test(t)) return "miRNA";
+  if (/cnv|拷贝数|copy number/.test(t)) return "CNV";
+  if (/rppa|蛋白组|proteome/.test(t)) return "RPPA";
+  if (/mrna|基因表达|gene expression|expression|表达/.test(t)) return "Gene";
+  return null;
+}
+
+const GENE_VOCAB = new Set([...QUERY_GENES, ...window.VOLCANO.map((row) => row[0])]);
+const NOT_A_GENE = new Set(["BRCA", "COAD", "GBM", "LGG", "OV", "ACC", "KIRC", "KIRP", "LIHC", "LUAD", "LUSC", "PRAD", "THCA", "THYM", "ESCA", "BLCA", "CESC", "CHOL", "DLBC", "HNSC", "KICH", "LAML", "MESO", "PAAD", "PCPG", "READ", "SARC", "SKCM", "STAD", "TGCT", "UCEC", "UCS", "UVM", "TOP", "FULL", "NORMAL", "ALIGNED", "KRAS", "GO", "GSEA", "KEGG", "CNV", "RPPA", "KM", "OS", "PFI", "DFS", "DSS", "DFI", "ARI", "SIL", "LPS", "MLP", "RSF", "SNF", "NEMO", "MICE", "SVD", "GAIN", "GRAPE", "XGBOOST"]);
+
+function detectGenes(text) {
+  const upper = text.toUpperCase();
+  const tokens = upper.match(/\b[A-Z][A-Z0-9]{1,9}\b/g) || [];
+  const out = [];
+  for (const token of tokens) {
+    if (GENE_VOCAB.has(token) && !NOT_A_GENE.has(token) && !out.includes(token)) out.push(token);
+  }
+  return out;
+}
+
+function detectMethod(text) {
+  const t = text.toLowerCase();
+  const names = [...window.METHODS.map((m) => m.id), ...window.EXTERNAL];
+  return names
+    .sort((a, b) => b.length - a.length)
+    .find((name) => t.includes(name.toLowerCase())) || null;
+}
+
+const TASK_ALIASES = [
+  [/pam50|分子分型|subtype class/, "BRCA PAM50"],
+  [/esca.*histolog|histolog|组织学/, "ESCA histology"],
+  [/holdout|留出中心|site/, "ESCA site holdout"],
+  [/lgg.*grade|grade|分级/, "LGG grade"],
+  [/pan[- ]?cancer|泛癌/, "Pan-cancer"],
+  [/brca.*cluster|乳腺癌.*聚类/, "BRCA clustering"],
+  [/esca.*cluster/, "ESCA clustering"],
+  [/brca.*pfi|\bpfi\b/, "BRCA PFI"],
+  [/kirc.*os/, "KIRC OS"],
+  [/luad.*os/, "LUAD OS"],
+  [/brca.*reconstruct|重建|reconstruct/, "BRCA reconstruction"],
+  [/pam50.*missing|缺失.*pam50/, "BRCA PAM50 missing"],
+  [/pfi.*missing/, "BRCA PFI missing"],
+];
+
+function detectTask(text) {
+  const t = text.toLowerCase();
+  for (const [pattern, name] of TASK_ALIASES) {
+    if (pattern.test(t)) return window.TASK_INDEX[Object.keys(window.TASK_INDEX).find((id) => window.TASK_INDEX[id].name === name)] || null;
+  }
+  return null;
+}
+
+const TOOL_SYNONYMS = [
+  [/扩展.*go|extended go/, "Extended GO enrichment"],
+  [/go 富集|go enrichment|go富集/, "GO enrichment"],
+  [/gsea/, "GSEA"],
+  [/kegg/, "KEGG enrichment"],
+  [/通路|pathway/, "Pathway analysis"],
+  [/分组热图|grouped heatmap/, "Grouped heatmap"],
+  [/热图|heatmap/, "Multi-omics heatmap"],
+  [/箱线|box ?plot/, "Expression box plot"],
+  [/点图|dot ?plot/, "Expression dot plot"],
+  [/单基因|single gene/, "Pan-cancer single gene"],
+  [/一致性聚类|consensus/, "Consensus clustering"],
+  [/聚类追踪|cluster tracking/, "Cluster tracking"],
+  [/火山|volcano/, "Volcano plot"],
+  [/kaplan|\bkm\b|生存曲线/, "Kaplan–Meier"],
+  [/cox regression|cox 回归|\bcox\b(?!net)/, "Cox regression"],
+];
+
+function detectTool(text) {
+  const t = text.toLowerCase();
+  for (const [pattern, name] of TOOL_SYNONYMS) {
+    if (pattern.test(t)) return name;
+  }
+  return null;
+}
+
+function wantsQuery(text) {
+  const t = text.toLowerCase();
+  if (/差异|火山|differential|volcano|标志基因|marker gene|热点/.test(t)) return false;
+  if (!/查询|查一下|查查|查看|query|表达|表达量|样本值|逐样本|分布|相关性|correlat|read out/.test(t)) return false;
+  return detectGenes(text).length > 0 || /特征|feature/.test(t);
+}
+
+function wantsDownload(text) {
+  const t = text.toLowerCase();
+  if (/索引|ingest|导入|install|初始化/.test(t)) return false;
+  return /下载|download|批量|清单|cart|取数/.test(t);
+}
+
+function wantsAnalysis(text) {
+  return detectTool(text) !== null;
+}
+
+function wantsRun(text) {
+  const t = text.toLowerCase();
+  if (!/跑|运行|执行|训练|train|\brun\b|start|提交/.test(t)) return false;
+  return Boolean(detectMethod(text) || detectTask(text) || /基准|benchmark|模型|model|任务/.test(t));
+}
+
+function wantsJobs(text) {
+  return /打开任务|查看任务|最近的任务|任务记录|任务日志|job\s+[a-z0-9]{4}/.test(text.toLowerCase());
+}
+
+function wantsResources(text) {
+  return /string|kegg 编号|kegg id|映射|mapping|标识符|identifier/.test(text.toLowerCase());
+}
+
+function wantsList(text) {
+  return /列出|清单|有哪些队列|all cohorts|list cohorts|看看有哪些/.test(text.toLowerCase());
+}
+
+function pickTask(cohort, text) {
+  const named = detectTask(text);
+  if (named) return named;
+  const track = /生存|survival|\bpfi\b|\bos\b|c-index/.test(text.toLowerCase()) ? "time-to-event"
+    : /重建|填补|reconstruct|imput/.test(text.toLowerCase()) ? "reconstruction"
+    : /聚类|亚型|cluster|ari/.test(text.toLowerCase()) ? "subtyping"
+    : "phenotype";
+  const inTrack = window.TRACK_BY_ID[track].tasks;
+  return inTrack.find((task) => task.cohort === cohort) || inTrack[0];
+}
+
+function openQueryWith(next) {
+  Object.assign(queryState, next);
+  lastQuery = null;
+  openView("query");
+}
+
+function selectDownloadFiles(files, scope) {
+  cart.clear();
+  files.forEach((file) => cart.add(file.id));
+  downloadFilter.cohort = scope.cohorts && scope.cohorts.length === 1 ? scope.cohorts[0] : "all";
+  downloadFilter.cohorts = scope.cohorts && scope.cohorts.length > 1 ? scope.cohorts : null;
+  downloadFilter.view = scope.view || "all";
+  downloadFilter.category = scope.category || "all";
+  downloadFilter.search = "";
+  listLimit = 120;
+}
+
+/* ---------- Chat scenarios for the new views ---------- */
+
+async function scenarioQueryIntent(text) {
+  const turn = agentTurn();
+  const genes = detectGenes(text);
+  const cohorts = detectCohorts(text);
+  const cohort = cohorts[0] || state.tokens.find((t) => t.kind === "cohort")?.label || state.selected;
+  const view = detectView(text) || "Top";
+  const category = detectCategory(text) || "Gene";
+  const gene = genes[0] || "ESR1";
+  const gene2 = genes[1] || (gene === "ESR1" ? "GREB1" : "ESR1");
+
+  const solved = { cohort, view, category, gene, gene2 };
+  await say(turn, tr("I'll read {gene} across every {cohort} sample on the {view} {category} matrix, then summarise it and line it up against {gene2}.", {
+    gene, cohort, view, category: tr(category), gene2,
+  }));
+  const n = window.COHORT_BY_ID[cohort].samples;
+  await runPlan(turn, "Plan · 3 steps", [
+    { title: "Resolve cohort", tool: "get_study", out: tr("{cohort} · {n} samples · {view} indexed", { cohort, n: fmt(n), view }) },
+    { title: "Read the feature", tool: "query_study_features", out: tr("{gene} and {gene2} across {n} samples", { gene, gene2, n: fmt(n) }) },
+    { title: "Summarise", tool: "summarize_feature", out: tr("mean, spread, distribution and correlation") },
+  ]);
+
+  const data = queryValues(solved);
+  const stats = featureStats(data.primary);
+  const r = pearson(data.samples.map((_, i) => [data.primary[i], data.secondary[i]]));
+  inlineArtifact(turn, tr("{gene} · {cohort}", { gene, cohort }), tr("{view} view · {n} samples", { view, n: fmt(n) }), queryPeek(solved), () => openQueryWith(solved));
+  openQueryWith(solved);
+  await say(turn, tr("Mean {mean}, spread {sd}, range {lo}–{hi}. {gene} and {gene2} correlate at r = {r}. Open the Query tab for the full sample table and the two exports.", {
+    mean: stats.mean.toFixed(2), sd: stats.sd.toFixed(2), lo: stats.min.toFixed(1), hi: stats.max.toFixed(1), gene, gene2, r: r.toFixed(3),
+  }));
+  followups(turn, [
+    [tr("Open the full table"), null, () => openView("query")],
+    [tr("Download the sample values"), null, () => downloadSampleCsv(solved)],
+    [tr("Find marker genes instead"), "BRCA 里哪些基因区分标签 1 和 0？"],
+  ]);
+}
+
+function queryPeek(state) {
+  const { samples, primary } = queryValues(state);
+  const stats = featureStats(primary);
+  const wrap = el('<div class="peek"></div>');
+  const row = el(`<div class="peek-stats">
+    <span><b>${stats.mean.toFixed(2)}</b>${tr("mean")}</span>
+    <span><b>${stats.sd.toFixed(2)}</b>${tr("SD")}</span>
+    <span><b>${stats.min.toFixed(1)}–${stats.max.toFixed(1)}</b>${tr("range")}</span>
+    <span><b>${fmt(samples.length)}</b>${tr("samples")}</span>
+  </div>`);
+  wrap.append(row);
+  wrap.append(histogramChart(primary, state.gene));
+  return wrap;
+}
+
+function downloadSampleCsv(state) {
+  const { samples, primary, secondary } = queryValues(state);
+  const rows = [["sample", "label", state.gene, state.gene2]];
+  samples.forEach((sample, i) => rows.push([sample.id, sample.label, primary[i].toFixed(4), secondary[i].toFixed(4)]));
+  downloadCsv(`${state.cohort}_${state.gene}_${state.view}.csv`, rows);
+}
+
+async function scenarioDownloadIntent(text) {
+  const turn = agentTurn();
+  const cohorts = detectCohorts(text);
+  const scopeCohorts = cohorts.length ? cohorts : [state.tokens.find((t) => t.kind === "cohort")?.label || state.selected];
+  const view = detectView(text);
+  const category = detectCategory(text);
+  const files = publishedFiles().filter((file) =>
+    scopeCohorts.includes(file.cohort) &&
+    (!view || file.view === view) &&
+    (!category || file.category === category));
+  const bytes = files.reduce((sum, file) => sum + file.bytes, 0);
+
+  await say(turn, tr("I'll pull the matching matrices into the download list: {scope}{view}{category}.", {
+    scope: scopeCohorts.join(", "),
+    view: view ? " · " + view : "",
+    category: category ? " · " + tr(category) : "",
+  }));
+  await runPlan(turn, "Plan · 3 steps", [
+    { title: "Filter the catalog", tool: "list_download_catalog", out: tr("{n} files match", { n: files.length }) },
+    { title: "Size the batch", tool: "list_download_catalog", out: formatBytes(bytes) },
+    { title: "Build the list", tool: "cart", out: tr("{n} files ready to fetch", { n: files.length }) },
+  ]);
+
+  selectDownloadFiles(files, { cohorts: scopeCohorts, view, category });
+  openView("downloads");
+
+  const box = el(`<div class="peek">
+    <div class="peek-stats">
+      <span><b>${files.length}</b>${tr("files")}</span>
+      <span><b>${formatBytes(bytes)}</b>${tr("total")}</span>
+      <span><b>${scopeCohorts.join(", ")}</b>${tr("cohorts")}</span>
+    </div>
+    <div class="artifact-actions"></div>
+  </div>`);
+  const start = el(`<button class="btn solid small" type="button">${tr("Start batch")}</button>`);
+  start.onclick = () => startBatch(files, $(".peek-stats", box).parentElement, start);
+  $(".artifact-actions", box).append(start);
+  inlineArtifact(turn, tr("Download list"), tr("{n} files", { n: files.length }), box, () => openView("downloads"));
+
+  await say(turn, tr("The list holds {n} files, {size} in total. The Downloads tab is filtered to the same set; press Start batch there or here to fetch them.", {
+    n: files.length, size: formatBytes(bytes),
+  }));
+  followups(turn, [
+    [tr("Start batch"), null, () => openView("downloads")],
+    [tr("Narrow to methylation"), "下载 BRCA 的甲基化数据"],
+    [tr("What else is in the collection?"), "这个集合包含什么？"],
+  ]);
+}
+
+async function scenarioRunIntent(text) {
+  const turn = agentTurn();
+  const cohorts = detectCohorts(text);
+  const cohort = cohorts[0] || state.selected;
+  const method = detectMethod(text) || "MLP";
+  const task = pickTask(cohort, text);
+  const view = detectView(text) || "Top";
+  const category = detectCategory(text) || "Gene";
+  const published = (task.official.find((row) => row[0] === method) || (task.external || []).find((row) => row[0] === method) || [null, null])[1];
+
+  await say(turn, tr("I'll run {method} on {task} with the {view} {category} matrices.", { method, task: task.name, view, category: tr(category) }));
+  await runPlan(turn, "Plan · 3 steps", [
+    { title: "Readiness", tool: "check_benchmark", out: tr("{cohort} · {view} indexed · runtime present", { cohort, view }) },
+    { title: "Submit", tool: "run_benchmark_job", out: tr("job queued") },
+    { title: "Score", tool: "list_local_results", out: tr("metrics written next to the published value") },
+  ]);
+
+  const job = createDemoJob({
+    kind: task.track,
+    cohort,
+    name: method + " · " + task.name,
+    metric: task.metric,
+    published,
+    params: { view, category, task: task.name, epochs: "50", seed: "2026" },
+  });
+  openJobTab(job);
+  await say(turn, tr("Job {id} is running. Its log and artifacts fill in as it finishes; the published {metric} for {method} is {published}.", {
+    id: job.id, metric: task.metric, method,
+    published: published != null ? published.toFixed(3) : tr("not reported"),
+  }));
+  followups(turn, [
+    [tr("Open the job"), null, () => openJobTab(job)],
+    [tr("Open the task ranking"), null, () => openTaskTab(Object.keys(window.TASK_INDEX).find((id) => window.TASK_INDEX[id].name === task.name))],
+  ]);
+}
+
+async function scenarioAnalysisIntent(text) {
+  const turn = agentTurn();
+  const tool = detectTool(text) || "Volcano plot";
+  const cohorts = detectCohorts(text);
+  const cohort = cohorts[0] || state.tokens.find((t) => t.kind === "cohort")?.label || state.selected;
+  const view = detectView(text) || "Top";
+  const category = detectCategory(text) || "Gene";
+  const genes = detectGenes(text);
+
+  await say(turn, tr("I'll run {tool} on {cohort} with the {view} {category} matrices.", { tool: tr(tool), cohort, view, category: tr(category) }));
+  await runPlan(turn, "Plan · 3 steps", [
+    { title: "Readiness", tool: "check_analysis", out: tr("{cohort} · {view} indexed", { cohort, view }) },
+    { title: "Run", tool: "run_analysis_job", out: tr("job queued") },
+    { title: "Collect artifacts", tool: "summarize_analysis_result", out: tr("summary, table and figure written") },
+  ]);
+
+  const job = createDemoJob({
+    kind: "analysis",
+    cohort,
+    name: tool,
+    metric: tool === "Volcano plot" ? "2,643 significant features" : "",
+    params: { view, category, genes: genes.join(", "), p: "0.05" },
+  });
+  openJobTab(job);
+  await say(turn, tr("Job {id} is running. Its log and three artifacts are on the job page; the parameters are the ones you would submit on the live portal.", { id: job.id }));
+  followups(turn, [
+    [tr("Open the job"), null, () => openJobTab(job)],
+    [tr("Adjust the parameters"), null, () => openRunForm({ kind: "analysis", tool })],
+  ]);
+}
+
+async function scenarioJobsIntent(text) {
+  const turn = agentTurn();
+  const match = text.toLowerCase().match(/\b(dm[0-9a-f]{4}|[0-9a-f]{8})\b/);
+  if (match && demoJobs.has(match[1])) {
+    const job = demoJobs.get(match[1]);
+    await say(turn, tr("Opening job {id}. It is {status}.", { id: job.id, status: tr(job.status) }));
+    openJobTab(job);
+    return;
+  }
+  await say(turn, tr("I'll list what ran on this machine and open the most recent job."));
+  await runPlan(turn, "Plan · 2 steps", [
+    { title: "Read the job table", tool: "list_recent_jobs", out: tr("{n} jobs · {m} failed", { n: window.RUN_TOTALS.total, m: window.RUN_TOTALS.failed }) },
+    { title: "Pick the latest", tool: "get_job_status", out: window.RUNS[0] ? tr("{method} on {cohort}", { method: window.RUNS[0].method, cohort: window.RUNS[0].cohort }) : tr("nothing yet") },
+  ]);
+  openView("runs");
+  const latest = window.RUNS.find((run) => demoJobs.has(run.id)) || window.RUNS[0];
+  followups(turn, [
+    [tr("Open {id}", { id: latest ? latest.id : "—" }), null, () => {
+      if (latest && demoJobs.has(latest.id)) openJobTab(demoJobs.get(latest.id));
+    }],
+    [tr("Why did runs fail?"), "还有失败的运行吗？"],
+  ]);
+}
+
+async function scenarioResourcesIntent(text) {
+  const turn = agentTurn();
+  const genes = detectGenes(text);
+  const query = genes[0] || "ESR1";
+  await say(turn, tr("I'll look up {gene} in the mapping files shipped with the repository.", { gene: query }));
+  await runPlan(turn, "Plan · 2 steps", [
+    { title: "Search STRING and KEGG", tool: "search_knowledge", out: tr("matches for {gene}", { gene: query }) },
+    { title: "Open resources", tool: "search_knowledge", out: tr("filtered to {gene}", { gene: query }) },
+  ]);
+  resourceFilter = query;
+  openView("resources");
+  const rows = window.LINKS.filter((link) => link.gene.toLowerCase().includes(query.toLowerCase()));
+  const table = el(`<table class="mini-table"><thead><tr><th>${tr("Gene")}</th><th>${tr("Source")}</th><th>${tr("Identifier")}</th><th>${tr("Kind")}</th></tr></thead><tbody></tbody></table>`);
+  rows.forEach((link) => $("tbody", table).append(el(`<tr><td><code>${link.gene}</code></td><td>${link.source}</td><td><code>${link.id}</code></td><td>${tr(link.note)}</td></tr>`)));
+  inlineArtifact(turn, tr("Mappings for {gene}", { gene: query }), tr("{n} entries", { n: rows.length }), table, () => openView("resources"));
+  await say(turn, rows.length
+    ? tr("{gene} has {n} entries here. The Resources tab is filtered to the same query.", { gene: query, n: rows.length })
+    : tr("No mapping for {gene} in the shipped files.", { gene: query }));
+}
+
+async function scenarioListIntent() {
+  const turn = agentTurn();
+  await say(turn, tr("The collection holds {n} cohorts. Here they are, grouped by what they support.", { n: window.COHORTS.length }));
+  const table = el(`<table class="mini-table"><thead><tr><th>${tr("Cohort")}</th><th>${tr("Name")}</th><th class="num">${tr("Patients")}</th><th>${tr("Label sets")}</th></tr></thead><tbody></tbody></table>`);
+  for (const cohort of window.COHORTS) {
+    const labels = window.LABELS.filter((item) => item.cohort === cohort.id);
+    $("tbody", table).append(el(`<tr><td><code>${cohort.id}</code></td><td>${tr(cohort.name)}</td><td class="num">${fmt(cohort.samples)}</td><td class="muted">${labels.map((l) => l.set).join(" · ") || "—"}</td></tr>`));
+  }
+  inlineArtifact(turn, tr("All cohorts"), tr("{n} cohorts", { n: window.COHORTS.length }), table, () => openView("studies"));
+  followups(turn, [
+    [tr("Open the cohort table"), null, () => openView("studies")],
+    [tr("What does the collection contain?"), "这个集合包含什么？"],
+  ]);
+}

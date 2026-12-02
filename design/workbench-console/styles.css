@@ -932,3 +932,30 @@ tr.sel td { background: var(--rust-soft); }
   .stat-row { grid-template-columns: repeat(2, 1fr); }
   .param-grid { grid-template-columns: 1fr 1fr; }
 }
+
+/* ---------- Chat-driven quick actions and peeks ---------- */
+
+.quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
+.quick-card {
+  display: grid;
+  gap: 5px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink-2);
+  text-align: left;
+  font-size: 12.5px;
+}
+.quick-card:hover { border-color: var(--ink-2); }
+.quick-card code { color: var(--muted); font-size: 10.5px; background: none; border: 0; padding: 0; }
+
+.peek { padding: 4px 0 0; }
+.peek-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 4px 2px 8px; }
+.peek-stats span { display: inline-flex; align-items: baseline; gap: 6px; color: var(--muted); font-size: 11.5px; }
+.peek-stats b { color: var(--ink); font-family: var(--mono); font-size: 13px; font-weight: 500; }
+.artifact-actions { display: flex; gap: 6px; padding-top: 8px; }
+
+@media (max-width: 1180px) {
+  .quick { grid-template-columns: 1fr; }
+}

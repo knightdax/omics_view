@@ -58,6 +58,7 @@ window.state = state;
 
 let runEpoch = 0;
 let pendingGate = null;
+let resourceFilter = "";
 const fresh = () => runEpoch === state.epoch;
 
 const log = $("#log");
@@ -316,10 +317,13 @@ function toggleContextMenu(anchor) {
 }
 
 const COMMANDS = [
+  ["/query", "Read one feature across every sample"],
   ["/run", "Run a benchmark task on the selected cohort"],
+  ["/download", "Assemble a download list for the selected cohorts"],
   ["/tasks", "List the frozen tasks in a track"],
   ["/compare", "Compare local results with the published table"],
   ["/analyze", "Run a downstream analysis (volcano, GO, KM, Cox…)"],
+  ["/jobs", "Open the latest job, or one by id"],
   ["/ingest", "Download and index matrices"],
   ["/diagnose", "Explain why a run failed"],
 ];
@@ -425,6 +429,12 @@ function renderHome() {
       <div><i class="idle"></i><span><strong>${tr("{n} failed runs, none still blocking", { n: window.RUN_TOTALS.failed })}</strong><p>${tr("Every failed method has a later successful run. The last NEMO failure was a missing R function.")}</p></span><button class="btn small" data-go="diagnose">${tr("Review")}</button></div>
       <div><i class="idle"></i><span><strong>${tr("{n} cohorts have no local matrix", { n: missing })}</strong><p>${tr("Top scale for all of them is 4 matrices each. The collection is published and ready to index.")}</p></span><button class="btn small" data-go="ingest">${tr("Prepare")}</button></div>
     </div>
+    <div class="block-label">${tr("Ask for it in the composer")} <span>${tr("every view works from chat")}</span></div>
+    <div class="quick">
+      <button class="quick-card" data-go="query">${tr("Read a gene across samples")}<code>查 ESR1 在 BRCA 里的表达</code></button>
+      <button class="quick-card" data-go="download">${tr("Assemble a download list")}<code>下载 BRCA 的 Top 甲基化数据</code></button>
+      <button class="quick-card" data-go="run">${tr("Run a benchmark task")}<code>在 BRCA 上跑 XGBoost</code></button>
+    </div>
     <div class="block-label">${tr("Start from a track")} <span>${tr("each runs end to end")}</span></div>
     <div class="tracks">
       <button class="track-card" data-go="phenotype">
@@ -460,6 +470,9 @@ function renderHome() {
 }
 
 const PROMPTS = {
+  query: "查 ESR1 在 BRCA 里的表达",
+  download: "下载 BRCA 的 Top 甲基化数据",
+  run: "在 BRCA 上跑 XGBoost",
   phenotype: "Run the phenotype track and rank the methods by Macro-F1.",
   subtyping: "Cluster BRCA and ESCA and compare ARI.",
   survival: "Score BRCA PFI with the three-year C-index and show the survival split.",
@@ -476,30 +489,44 @@ function route(text) {
   const t = text.toLowerCase().trim();
 
   // Explicit commands win over keyword matching, so /run never lands on compare.
-  if (t.startsWith("/run")) return () => scenarioRunMethod(text);
+  if (t.startsWith("/run")) return () => scenarioRunIntent(text);
   if (t.startsWith("/tasks")) return () => scenarioTrack(state.track);
+  if (t.startsWith("/query")) return () => scenarioQueryIntent(text);
+  if (t.startsWith("/download")) return () => scenarioDownloadIntent(text);
+  if (t.startsWith("/jobs")) return () => scenarioJobsIntent(text);
   if (t.startsWith("/ingest")) return scenarioIngest;
   if (t.startsWith("/compare")) return scenarioCompare;
-  if (t.startsWith("/analyze")) return scenarioVolcano;
+  if (t.startsWith("/analyze")) return () => scenarioAnalysisIntent(text);
   if (t.startsWith("/diagnose")) return scenarioDiagnose;
+
+  // A job id resolves straight to the job.
+  if (/\b(dm[0-9a-f]{4}|[0-9a-f]{8})\b/.test(t)) return () => scenarioJobsIntent(text);
 
   if (/label system|label set|how many labels|classes|标签体系|标签集|分型|\bgrades?\b/.test(t)) return scenarioLabels;
   if (/what does the collection|composition|nested|funnel|cohort size|有什么|覆盖|组成|包含什么|有哪些数据/.test(t)) return scenarioCoverage;
-  if (/time-to-event|survival|c-index|uno|\bpfi\b|\bos\b|\bdss\b|\bdfi\b|kaplan|cox|生存|预后/.test(t)) return () => scenarioTrack("time-to-event");
   if (/reconstruct|withhold|missing modal|imput|重建|填补|缺失模态/.test(t)) return () => scenarioTrack("reconstruction");
   // Enrichment and differential tests must resolve before the track keywords, because
   // their prompts mention genes and subtypes by name.
   if (/go enrichment|gsea|kegg|pathway|富集|通路/.test(t)) return scenarioGO;
   if (/volcano|gene|marker|differential|火山|基因|差异|标记/.test(t)) return scenarioVolcano;
+  if (wantsQuery(text)) return () => scenarioQueryIntent(text);
+  if (wantsAnalysis(text)) return () => scenarioAnalysisIntent(text);
+  if (/time-to-event|survival|c-index|uno|\bpfi\b|\bos\b|\bdss\b|\bdfi\b|kaplan|cox|生存|预后/.test(t)) return () => scenarioTrack("time-to-event");
   if (/subtyp|cluster|\bari\b|silhouette|聚类|亚型/.test(t)) return () => scenarioTrack("subtyping");
   if (/paper|publish|below|trail|compare|论文|对照|对比/.test(t)) return scenarioCompare;
+  if (wantsRun(text)) return () => scenarioRunIntent(text);
   if (/phenotype|pam50|histology|holdout|grade|macro-f1|表型|分级/.test(t)) return () => scenarioTrack("phenotype");
   if (/fail|diagnos|error|broken|run log|失败|报错|日志/.test(t)) return scenarioDiagnose;
-  if (/index|ingest|download|索引|下载|准备/.test(t)) return scenarioIngest;
+  if (wantsDownload(text)) return () => scenarioDownloadIntent(text);
+  if (/index|ingest|索引|导入|准备/.test(t)) return scenarioIngest;
+  if (wantsJobs(text)) return () => scenarioJobsIntent(text);
+  if (wantsResources(text)) return () => scenarioResourcesIntent(text);
+  if (wantsList(text)) return scenarioListIntent;
   if (/heatmap|box plot|dot plot|single gene|consensus|cluster tracking|热图|箱线|点图|单基因|一致性|聚类追踪/.test(t)) return scenarioTool;
   if (/what can i run|most informative|ready for|现在在|最值得|准备好做/.test(t)) return scenarioBrief;
   return scenarioUnknown;
 }
+
 
 async function send(text) {
   if (state.busy) return;
@@ -1367,7 +1394,7 @@ function renderDownloads(pane) {
 
 function renderResources(pane) {
   pane.append(el(`<p class="note">${tr("STRING protein ids and KEGG entries from the mapping files shipped with the benchmark repo.")}</p>`));
-  const finder = el(`<form class="finder"><input placeholder="${tr("Gene, for example ESR1")}" /><button class="btn small" type="submit">${tr("Search")}</button></form>`);
+  const finder = el(`<form class="finder"><input placeholder="${tr("Gene, for example ESR1")}" value="${escapeHtml(resourceFilter)}" /><button class="btn small" type="submit">${tr("Search")}</button></form>`);
   const table = el(`<table class="mini-table"><thead><tr><th>${tr("Gene")}</th><th>${tr("Source")}</th><th>${tr("Identifier")}</th><th>${tr("Kind")}</th></tr></thead><tbody></tbody></table>`);
   const fill = (query) => {
     const q = query.trim().toLowerCase();
@@ -1376,7 +1403,7 @@ function renderResources(pane) {
       || `<tr><td colspan="4">${tr("No mapping for that query.")}</td></tr>`;
   };
   finder.onsubmit = (event) => { event.preventDefault(); fill($("input", finder).value); };
-  fill("");
+  fill(resourceFilter);
   pane.append(finder, table);
 
   const labels = el(`<article class="panel"><header class="panel-head"><div><h2>${tr("Label systems")}</h2><p>${tr("25 sets in three families, each screened for minimum class size.")}</p></div><button class="btn ghost small" type="button">${tr("Open")}</button></header></article>`);
