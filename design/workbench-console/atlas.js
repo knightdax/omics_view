@@ -19,77 +19,134 @@ Object.assign(window.ZH, {
   "About this collection":"数据集概览","Assistant commands":"助手指令"
 });
 
-function drawAtlas(canvas) {
-  // One sector per cohort, sector angle proportional to its mock patient count.
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const size = 350, ratio = 2;
-  canvas.width = canvas.height = size * ratio;
-  ctx.scale(ratio, ratio);
-  ctx.translate(size/2, size/2);
-  const colors = ["#d9fa9e","#a6dba6","#8bd1c1","#72baad","#e5bc78","#96c2bb"];
-  const arc = (radius, a, b, width, color) => {
-    ctx.beginPath(); ctx.arc(0,0,radius,a,b); ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+Object.assign(window.ZH, {
+  "Browse data": "数据浏览", "Cohort details": "队列详情", "Helix console": "Helix 控制台",
+  "Cancer cohort directory":"癌症队列目录", "{n} cohorts":"{n} 个队列", "{n} tumour patients":"{n} 名肿瘤患者", "Patient count":"患者数", "Collection statistics":"集合统计", "Dataset":"数据集",
+  "Cohort directory":"队列目录", "Filter cohorts":"筛选队列", "Clear filters":"重置筛选",
+  "Index status":"本地索引", "Any status":"全部状态", "Locally indexed":"已建立索引", "Not indexed":"尚未索引",
+  "Molecular data":"分子数据类型", "Search codes or cancer names":"搜索队列编号或癌种名称",
+  "{n} matching cohorts":"匹配 {n} 个队列", "Patients, highest first":"患者数从多到少", "Cohort code, A–Z":"队列编号 A–Z",
+  "Order by":"排序", "Cohort code":"队列编号", "Cancer type":"癌种名称", "Actions":"操作",
+  "Previous page":"上一页", "Next page":"下一页", "{from}–{to} of {n}":"第 {from}–{to} 条，共 {n} 条",
+  "No cohorts match these filters.":"没有符合条件的队列。", "Coverage key":"矩阵图例",
+  "Largest cohorts":"患者数最多的队列", "Command examples":"指令示例", "Data availability":"数据覆盖",
+  "Study groups":"研究分组", "Any group":"全部分组", "Research workflows":"研究工具",
+  "Query":"基因查询", "Benchmark":"基准评测", "Runs":"运行记录", "Analysis":"分析工具"
+});
+const cohortGroups = [
+  ["Phenotype + subtyping", new Set("BRCA ESCA LGG BLCA COAD CESC GBM HNSC KIRC KIRP LIHC LUAD LUSC OV PAAD PCPG PRAD READ SARC SKCM STAD TGCT THCA THYM UCEC UCS".split(" "))],
+  ["Survival-heavy", new Set(["ACC","KICH","MESO","UVM"])],
+  ["Sparse / special", new Set(["CHOL","DLBC","LAML"])]
+];
+const directory = { text:"", index:"all", group:"all", omics:new Set(), order:"size", page:0, section:"catalog" };
+
+function catalogMatches() {
+  const query = directory.text.trim().toLowerCase();
+  const group = cohortGroups.find(([label]) => label === directory.group);
+  return window.COHORTS.filter(c => {
+    const matchesName = [c.id, c.name, window.ZH[c.name]].filter(Boolean).some(name => name.toLowerCase().includes(query));
+    const indexed = c.indexed.length > 0;
+    return matchesName && (directory.index === "all" || indexed === (directory.index === "indexed"))
+      && (!group || group[1].has(c.id)) && [...directory.omics].every(id => c.omics.split(" ").includes(id));
+  }).sort((a,b) => (directory.order === "size" ? b.samples - a.samples : 0) || a.id.localeCompare(b.id));
+}
+
+function renderDirectory(container) {
+  const rail = el(`<aside class="catalog-filters">
+    <header><h2>${tr("Filter cohorts")}</h2><button type="button" class="facet-toggle" aria-expanded="false">${tr("Filter cohorts")} ▾</button><button class="quiet-link" data-reset>${tr("Clear filters")}</button></header>
+    <fieldset class="index-filter"><legend>${tr("Index status")}</legend></fieldset>
+    <fieldset class="omics-filter"><legend>${tr("Molecular data")}</legend></fieldset>
+    <label class="group-filter">${tr("Study groups")}<select></select></label>
+  </aside>`);
+  const list = el(`<section class="catalog-results">
+    <div class="catalog-toolbar"><input type="search" id="cohort-search" aria-label="${tr("Search codes or cancer names")}" placeholder="${tr("Search codes or cancer names")}"><select id="cohort-sort" aria-label="${tr("Order by")}"><option value="size">${tr("Patients, highest first")}</option><option value="code">${tr("Cohort code, A–Z")}</option></select></div>
+    <div class="result-meta"><strong aria-live="polite"></strong><div class="legend"><span><i class="sq on"></i>${tr("Indexed")}</span><span><i class="sq"></i>${tr("Published")}</span><span><i class="sq na"></i>${tr("Not available")}</span></div></div>
+    <div class="table-scroll"><table class="cov"><thead><tr><th>${tr("Cohort code")}</th><th>${tr("Cancer type")}</th><th>${tr("Patient count")}</th>${window.VIEWS.map(v=>`<th class="view">${v}</th>`).join("")}<th class="right">${tr("Runs")}</th><th>${tr("Actions")}</th></tr></thead><tbody></tbody></table></div>
+    <div class="catalog-pager"><span></span><button data-page="-1">${tr("Previous page")}</button><button data-page="1">${tr("Next page")}</button></div>
+    <div class="coverage-key"><b>${tr("Coverage key")}</b> ${window.OMICS.map((o,i)=>`<span>${i+1} &nbsp;${tr(o.label)}</span>`).join("")}</div>
+  </section>`);
+  container.append(rail,list);
+  $(".facet-toggle",rail).onclick = event => {
+    const open = rail.classList.toggle("expanded");
+    event.currentTarget.setAttribute("aria-expanded", String(open));
   };
-  const tau = Math.PI*2;
-  const total = window.COHORTS.reduce((sum,c)=>sum+c.samples,0);
-  let angle=-Math.PI/2;
-  const coords=[];
-  for(const [i,c] of window.COHORTS.entries()){
-    const end=angle+tau*c.samples/total, mid=(angle+end)/2;
-    const col=colors[i%colors.length], gap=Math.min(.012,(end-angle)/5);
-    arc(130,angle+gap,end-gap,8,col);
-    arc(118,angle+gap,end-gap,6,i%3===0?"#e2b479":"#598e7e");
-    const omics=c.omics.split(" ");
-    window.OMICS.forEach((o,j)=>{ if(omics.includes(o.id))arc(107-j*3,angle+gap,end-gap,1.6,colors[j]); });
-    const count=Math.max(2,Math.round((end-angle)*52));
-    for(let n=0;n<count;n++){
-      const a=angle+(n+.5)*(end-angle)/count;
-      const h=4+10*Math.abs(Math.sin(i*17+n*.52));
-      ctx.beginPath();ctx.moveTo(138*Math.cos(a),138*Math.sin(a));ctx.lineTo((138+h)*Math.cos(a),(138+h)*Math.sin(a));ctx.strokeStyle=col;ctx.lineWidth=1;ctx.stroke();
-    }
-    coords.push([Math.cos(mid)*88,Math.sin(mid)*88]);
-    if(c.samples>=500 && i%2===0){
-      ctx.save();ctx.rotate(mid);ctx.translate(156,0);if(Math.cos(mid)<0)ctx.rotate(Math.PI);
-      ctx.fillStyle="#d4e8dc";ctx.font="8px monospace";ctx.textAlign="center";ctx.fillText(c.id,0,3);ctx.restore();
-    }
-    angle=end;
+  const search = $("#cohort-search",list), sort = $("#cohort-sort",list), group = $("select",rail);
+  const refresh = () => {
+    const matches=catalogMatches(), perPage=10;
+    directory.page=Math.max(0,Math.min(directory.page,Math.ceil(matches.length/perPage)-1));
+    const from=directory.page*perPage,to=Math.min(from+perPage,matches.length);
+    const body=$("tbody",list);
+    body.replaceChildren(...matches.slice(from,to).map(coverageRow));
+    if (!matches.length) body.append(el(`<tr><td colspan="9" class="empty-result">${tr("No cohorts match these filters.")}</td></tr>`));
+    $(".result-meta strong",list).textContent=tr("{n} matching cohorts",{n:matches.length});
+    $(".catalog-pager span",list).textContent=tr("{from}–{to} of {n}",{from:matches.length?from+1:0,to,n:matches.length});
+    $('[data-page="-1"]',list).disabled=from===0;
+    $('[data-page="1"]',list).disabled=to===matches.length;
+  };
+  const refilter = () => {directory.page=0;refresh();};
+  const option = (parent,type,id,title,count,checked,onChange) => {
+    const row=el(`<label class="facet-option"><input type="${type}" aria-label="${tr(title)}"><span>${tr(title)}</span><small>${count}</small></label>`);
+    const input=$("input",row);input.checked=checked;input.value=id;
+    if(type==="radio") input.name="index-status";
+    input.onchange=()=>{onChange(input.checked);refilter();};parent.append(row);
+  };
+  const indexed=window.COHORTS.filter(c=>c.indexed.length).length;
+  for(const [id,label,count] of [["all","Any status",window.COHORTS.length],["indexed","Locally indexed",indexed],["missing","Not indexed",window.COHORTS.length-indexed]]){
+    option($(".index-filter",rail),"radio",id,label,count,directory.index===id,()=>{directory.index=id;});
   }
-  // Center linework is illustrative. Only the outer sector widths encode a count.
-  ctx.globalAlpha=.26;
-  coords.forEach(([x,y],i)=>{for(const shift of [4,9,14]){
-    const [u,v]=coords[(i+shift)%coords.length];ctx.beginPath();ctx.moveTo(x,y);
-    ctx.bezierCurveTo(x*.55,y*.2,u*.27,v*.55,u,v);ctx.strokeStyle=colors[i%colors.length];ctx.lineWidth=.8;ctx.stroke();
-  }});
-  ctx.globalAlpha=1;arc(90,0,tau,1,"#649888");
+  for(const o of window.OMICS){
+    option($(".omics-filter",rail),"checkbox",o.id,o.label,window.COHORTS.filter(c=>c.omics.split(" ").includes(o.id)).length,directory.omics.has(o.id),checked=>{if(checked)directory.omics.add(o.id);else directory.omics.delete(o.id);});
+  }
+  group.add(new Option(tr("Any group"),"all"));
+  cohortGroups.forEach(([label])=>group.add(new Option(tr(label),label)));
+  group.value=directory.group;group.onchange=()=>{directory.group=group.value;refilter();};
+  search.value=directory.text;search.oninput=()=>{directory.text=search.value;refilter();};
+  sort.value=directory.order;sort.onchange=()=>{directory.order=sort.value;refilter();};
+  $("[data-reset]",rail).onclick=()=>{
+    Object.assign(directory,{text:"",index:"all",group:"all",order:"size",page:0});directory.omics.clear();
+    container.replaceChildren();renderDirectory(container);
+  };
+  for(const button of list.querySelectorAll("[data-page]")) button.onclick=()=>{directory.page+=Number(button.dataset.page);refresh();};
+  refresh();
 }
 
 function atlasOverview(pane) {
-  const hero=el(`<section class="atlas-hero"><div class="hero-copy"><small>MLOmics2 &nbsp;/&nbsp; ${tr("About this collection")}</small>
-    <h1>${tr("Multi-omics atlas")}</h1><p>${tr("Explore cancer cohorts, molecular profiles and benchmark results in one workspace.")}</p>
-    <div class="hero-actions"><button data-open="studies">${tr("Explore cohorts")} ↗</button><button data-open="query">${tr("Query a gene")} →</button></div></div>
-    <figure><canvas aria-label="${tr("Cohort size by cancer")}" role="img"></canvas><figcaption>${tr("Cohort size by cancer")}</figcaption></figure></section>`);
-  drawAtlas($("canvas",hero)); pane.prepend(hero);
-  const workflow=el(`<section class="workflow-section"><h2>${tr("Research workflows")}</h2><div class="workflow-grid"></div></section>`);
-  const cards=[["query","⌁","Feature explorer","Expression by sample"],["benchmark","▥","Benchmark lab","Methods and rankings"],["analysis","∿","Analysis studio","Differential to survival"]];
-  for(const [id,icon,title,detail] of cards) $(".workflow-grid",workflow).append(el(`<button data-open="${id}"><i>${icon}</i><strong>${tr(title)}</strong><small>${tr(detail)}</small><b>↗</b></button>`));
-  $(".kpis",pane).after(workflow);
-  const alerts=el(`<section class="atlas-alerts"><b>${tr("Research alerts")}</b></section>`);
-  for(const [id,title] of [["compare","Model score gap"],["diagnose","Review failed runs"],["ingest","Index missing cohorts"]]){
-    const button=el(`<button>${tr(title)} ↗</button>`);
-    button.onclick=()=>send("/"+id);alerts.append(button);
+  const statistics=[...pane.children];
+  const recent=statistics.pop();
+  const header=el(`<header class="catalog-title"><div><h1>${tr("Cancer cohort directory")}</h1>
+    <p>MLOmics2 <span> / </span> ${tr("{n} cohorts",{n:window.TOTALS.cancers})} <span>·</span> ${tr("{n} tumour patients",{n:fmt(window.TOTALS.tumourPatients)})}</p></div></header>`);
+  const nav=el('<nav class="section-switch"></nav>');
+  const content=el('<div class="catalog-content"></div>');
+  const display=id=>{
+    directory.section=id;
+    for (const button of nav.children) button.setAttribute("aria-pressed",String(button.dataset.section===id));
+    content.replaceChildren();content.classList.toggle("directory-grid",id==="catalog");
+    if(id==="catalog") renderDirectory(content);
+    else if(id==="stats") content.append(...statistics);
+    else {
+      content.append(recent);
+      const alerts=el(`<div class="record-actions"></div>`);
+      for(const [cmd,label] of [["compare","Model score gap"],["diagnose","Review failed runs"],["ingest","Index missing cohorts"]]){
+        const button=el(`<button class="quiet-link">${tr(label)}</button>`);
+        button.onclick=()=>send("/"+cmd);alerts.append(button);
+      }
+      content.append(alerts);
+    }
+  };
+  for(const [id,title] of [["catalog","Cohort directory"],["stats","Collection statistics"],["activity","Recent runs"]]){
+    const button=el(`<button data-section="${id}">${tr(title)}</button>`);button.onclick=()=>display(id);nav.append(button);
   }
-  pane.append(alerts);
+  pane.replaceChildren(header,nav,content);display(directory.section);
 }
 
 function atlasHome() {
-  log.replaceChildren();
-  const home=el(`<div class="home agent-welcome"><span class="helix-emblem" aria-hidden="true">✳</span><h2>${tr("Where shall we start?")}</h2><p>${tr("Describe a cohort, gene or task. I can open a view, set parameters and run it here.")}</p><h3>${tr("Suggested requests")}</h3></div>`);
+  const home=el(`<div class="home console-start"><h2>${tr("Command examples")}</h2></div>`);
   for(const [label,command] of [["Compare ESR1 and GREB1 in BRCA","/query BRCA ESR1 GREB1"],["Compare PAM50 with published scores","/compare"],["Prepare BRCA methylation files","/download BRCA Top Methyl"]]){
-    const b=el(`<button class="prompt-card">${tr(label)}<b>↗</b></button>`);b.onclick=()=>send(command);home.append(b);
+    const button=el(`<button class="prompt-card"><span>${tr(label)}</span><code>${command.split(" ")[0]}</code></button>`);
+    button.onclick=()=>send(command);home.append(button);
   }
-  const guide=el(`<button class="text-link">${tr("Browse all commands")} →</button>`);guide.onclick=()=>send("/help");home.append(guide);
-  log.append(home);
+  const guide=el(`<button class="quiet-link">${tr("Browse all commands")}</button>`);guide.onclick=()=>send("/help");home.append(guide);
+  log.replaceChildren(home);
 }
 
 function showAgent(open){
@@ -98,9 +155,9 @@ function showAgent(open){
 }
 
 document.addEventListener("DOMContentLoaded",()=>{
-  showAgent(!matchMedia("(max-width: 900px)").matches);
+  showAgent(false);
   $(".agent-toggle").onclick=()=>{const open=document.body.classList.contains("agent-hidden");showAgent(open);if(open)input.focus();};
-  $(".close-agent").onclick=()=>showAgent(false);
+  $(".close-agent").onclick=()=>{ showAgent(false); $(".agent-toggle").focus(); };
   $(".session-picker").addEventListener("click",e=>{if(e.target.closest("[data-session]"))$(".session-picker").open=false;});
 });
 
@@ -119,7 +176,7 @@ function controlList(){
   return [...nodes].filter(node=>!node.disabled && node.getClientRects().length).map(node=>{
     const label=node.closest("label")?.firstChild?.textContent.trim();
     const name=node.getAttribute("aria-label") || label || node.placeholder || node.textContent.trim().replace(/\s+/g," ") || node.id;
-    return {node,name,field:node.matches('select,input:not([type="checkbox"])')};
+    return {node,name,field:node.matches('select,input:not([type="checkbox"]):not([type="radio"])')};
   });
 }
 function listCommands(commands){

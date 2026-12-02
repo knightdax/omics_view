@@ -86,7 +86,7 @@ function showTab(id) {
   const tab = state.tabs.find((item) => item.id === id);
   if (tab) {
     if (id !== "overview") {
-      const head = el('<header class="view-title"><small>MLOmics Atlas</small><h1></h1></header>');
+      const head = el('<header class="view-title"><h1></h1></header>');
       $("h1", head).textContent = tr(tab.title);
       pane.append(head);
     }
@@ -118,39 +118,6 @@ function renderOverview(pane) {
         <div class="meter"><i style="width:${(indexed / t.cancers) * 100}%;background:var(--ink)"></i></div></div>
       <div><span>${tr("Benchmark result sets")}</span><strong>${t.resultSets}</strong><small>${tr("{tasks} tasks · {base} baselines · {ext} external", { tasks: t.tasks, base: t.baselines, ext: t.externalRefs })}</small></div>
     </section>`));
-
-  const panel = el(`
-    <article class="panel">
-      <header class="panel-head">
-        <div><h2>${tr("Matrix coverage")}</h2><p>${tr("Six squares per view, in the order GE · mi · is · me · cn · pr. Select a cohort to give Helix context.")}</p></div>
-        <div class="legend"><span><i class="sq on"></i>${tr("Indexed")}</span><span><i class="sq"></i>${tr("Published")}</span><span><i class="sq na"></i>${tr("Not available")}</span></div>
-      </header>
-      <table class="cov">
-        <thead>
-          <tr>
-            <th>${tr("Cohort")}</th><th></th>
-            ${window.VIEWS.map((v) => `<th class="view" colspan="1">${v}</th>`).join("")}
-            <th>${tr("Patients")}</th><th class="right">${tr("Runs")}</th><th></th>
-          </tr>
-        </thead>
-        <tbody></tbody>
-      </table>
-    </article>`);
-
-  const body = $("tbody", panel);
-  // Grouped by family of task the cohort serves, which is how the paper reads it.
-  for (const [label, ids] of [
-    ["Phenotype + subtyping", ["BRCA", "ESCA", "LGG", "BLCA", "COAD", "CESC", "GBM", "HNSC", "KIRC", "KIRP", "LIHC", "LUAD", "LUSC", "OV", "PAAD", "PCPG", "PRAD", "READ", "SARC", "SKCM", "STAD", "TGCT", "THCA", "THYM", "UCEC", "UCS"]],
-    ["Survival-heavy", ["ACC", "KICH", "MESO", "UVM"]],
-    ["Sparse / special", ["CHOL", "DLBC", "LAML"]],
-  ]) {
-    body.append(el(`<tr class="group"><td colspan="9">${tr(label)} · ${ids.length}</td></tr>`));
-    for (const id of ids) {
-      const c = window.COHORT_BY_ID[id];
-      if (c) body.append(coverageRow(c));
-    }
-  }
-  pane.append(panel);
 
   const funnel = el(`
     <article class="panel">
@@ -245,18 +212,17 @@ function coverageRow(c) {
   }).join("");
 
   const row = el(`<tr class="row${c.id === state.selected ? " selected" : ""}">
-    <td class="id">${c.id}</td><td class="name">${tr(c.name)}</td>${cells}
-    <td class="n"><span class="nbar"><i style="width:${Math.min(c.samples, 1200) / 1200 * 40}px"></i>${fmt(c.samples)}</span></td>
-    <td class="runs">${c.runs || "—"}</td>
-    <td class="ask"><button type="button">${tr("Ask")}</button></td></tr>`);
-  row.tabIndex = 0;
-  row.setAttribute("role", "button");
-  row.onclick = () => selectCohort(c.id);
-  row.onkeydown = (event) => {
-    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectCohort(c.id); }
+    <td class="id"><button class="cohort-link">${c.id}</button></td>
+    <td class="name">${tr(c.name)}</td>
+    <td class="n"><span class="sample-bar"><i style="width:${Math.min(c.samples / 1100, 1) * 100}%"></i></span>${fmt(c.samples)}</td>${cells}
+    <td class="runs">${c.runs}</td>
+    <td class="row-actions"><button class="query-cohort" aria-label="${c.id} · ${tr("Query a gene")}">${tr("Query a gene")}</button><button class="ask-cohort" aria-label="${c.id} · Helix">${tr("Ask")}</button></td></tr>`);
+  $(".cohort-link", row).onclick = () => {
+    selectCohort(c.id);
+    openView("studies");
   };
-  $(".ask button", row).onclick = (event) => {
-    event.stopPropagation();
+  $(".query-cohort", row).onclick = () => openQueryWith({ ...queryState, cohort: c.id });
+  $(".ask-cohort", row).onclick = () => {
     selectCohort(c.id);
     fillPrompt(c.indexed.length
       ? `What can I run on ${c.id} right now, and what would be most informative?`

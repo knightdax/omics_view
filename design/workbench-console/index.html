@@ -2,21 +2,21 @@
 <html lang="zh">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#123a36">
+  <meta name="theme-color" content="#233e58">
   <title>MLOmics Atlas · Research Workspace</title>
   <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="atlas.css">
-</head><body>
+</head><body class="agent-hidden">
 <div class="app">
 <header class="mast">
-  <a class="brand" href="#overview" data-open="overview" aria-label="MLOmics Atlas"><span class="brand-glyph" aria-hidden="true">✳</span>MLOmics <i>Atlas</i></a>
+  <a class="brand" href="#overview" data-open="overview" aria-label="MLOmics Atlas"><span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span>MLOmics <span class="brand-atlas">Atlas</span></a>
   <div class="mast-tools"><span class="mock-label"><i></i><span data-i18n="Demo data">Demo data</span></span><div class="lang" id="lang" role="group">
             <button type="button" data-lang="en">EN</button>
             <button type="button" data-lang="zh">中文</button>
-          </div><button class="agent-toggle" type="button" aria-expanded="true">✳ Helix</button></div>
+          </div><button class="agent-toggle" type="button" aria-expanded="false" aria-controls="helix-panel"><span data-i18n="Helix console">Helix console</span></button></div>
 </header>
 <div class="navigation"><nav class="nav" id="nav">
-        <a class="active" href="#" data-view="overview"><span data-i18n="Workbench">Workbench</span></a>
-        <a href="#" data-view="studies"><span data-i18n="Cohorts">Cohorts</span><em>33</em></a>
+        <a class="active" href="#" data-view="overview"><span data-i18n="Browse data">Browse data</span></a>
+        <a href="#" data-view="studies"><span data-i18n="Cohort details">Cohort details</span><em>33</em></a>
         <a href="#" data-view="query"><span data-i18n="Query">Query</span></a>
         <a href="#" data-view="benchmark"><span data-i18n="Benchmark">Benchmark</span><em>13</em></a>
         <a href="#" data-view="analysis"><span data-i18n="Analysis">Analysis</span><em>15</em></a>
@@ -25,8 +25,8 @@
         <a href="#" data-view="resources"><span data-i18n="Resources">Resources</span></a>
       </nav></div>
 <main class="workspace"><nav class="tabs" id="tabs" aria-label="Open views"></nav><div class="pane" id="pane"></div></main>
-<aside class="thread" aria-label="Helix Agent">
-<header class="agent-head"><span class="agent-logo" aria-hidden="true">✳</span><div><strong>Helix</strong><small data-i18n="Research assistant">Research assistant</small></div><button type="button" id="tour" class="tour-btn" data-i18n="Command guide">Command guide</button><button type="button" class="close-agent" aria-label="Close Helix">×</button></header>
+<aside id="helix-panel" class="thread" aria-label="Helix Agent">
+<header class="agent-head"><div><strong>Helix</strong><small data-i18n="Research assistant">Research assistant</small></div><button type="button" id="tour" class="tour-btn" data-i18n="Command guide">Command guide</button><button type="button" class="close-agent" aria-label="Close Helix">×</button></header>
 <div class="session-line"><details class="session-picker"><summary data-i18n="Sessions">Sessions</summary><div class="rail-section">
         <h6 data-i18n="Sessions">Sessions</h6>
         <button class="session active" data-session="new"><i class="dot run"></i><span data-i18n="New session">New session</span></button>
