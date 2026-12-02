@@ -1,0 +1,663 @@
+<title>MLOmics 原型验收手册</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;600&display=swap">
+<style>
+  :root {
+    --paper: #f7f6f2;
+    --panel: #ffffff;
+    --sunk: #efede7;
+    --ink: #16181b;
+    --ink-2: #3a3e44;
+    --muted: #6b6f74;
+    --faint: #9a9c9f;
+    --line: #e2e0d8;
+    --line-2: #edebe4;
+    --rust: #b4441c;
+    --rust-soft: #f7ece6;
+    --ok: #2f7d4f;
+    --ok-soft: #e6f1ea;
+    --warn: #8a6410;
+    --warn-soft: #f7f0dd;
+    --font-body: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-head: "Noto Serif SC", "Songti SC", "SimSun", serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #16181b;
+      --panel: #1d2024;
+      --sunk: #202328;
+      --ink: #eceae4;
+      --ink-2: #c8c6c0;
+      --muted: #9aa0a6;
+      --faint: #767b81;
+      --line: #2d3136;
+      --line-2: #262a2f;
+      --rust: #e0794e;
+      --rust-soft: #2c211c;
+      --ok: #6fbf8f;
+      --ok-soft: #1d2a22;
+      --warn: #d4a94a;
+      --warn-soft: #2a2418;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #16181b;
+    --panel: #1d2024;
+    --sunk: #202328;
+    --ink: #eceae4;
+    --ink-2: #c8c6c0;
+    --muted: #9aa0a6;
+    --faint: #767b81;
+    --line: #2d3136;
+    --line-2: #262a2f;
+    --rust: #e0794e;
+    --rust-soft: #2c211c;
+    --ok: #6fbf8f;
+    --ok-soft: #1d2a22;
+    --warn: #d4a94a;
+    --warn-soft: #2a2418;
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 15px/1.75 var(--font-body);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 0 4rem;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 940px; margin: 0 auto; }
+
+  header.doc {
+    padding: 3.2rem 0 2rem;
+    border-bottom: 1px solid var(--line);
+  }
+  .eyebrow {
+    margin: 0 0 0.9rem;
+    color: var(--rust);
+    font: 500 11.5px/1 var(--font-mono);
+    letter-spacing: 0.14em;
+  }
+  h1 {
+    margin: 0 0 0.7rem;
+    font: 600 2.1rem/1.3 var(--font-head);
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+  .lede { margin: 0 0 1.6rem; max-width: 40em; color: var(--ink-2); }
+  .facts {
+    display: flex; flex-wrap: wrap; gap: 0.5rem 1.6rem;
+    margin: 0; padding: 0.9rem 0 0;
+    border-top: 1px solid var(--line-2);
+    list-style: none;
+    color: var(--muted); font-size: 12.5px;
+  }
+  .facts b { color: var(--ink-2); font-weight: 500; }
+
+  section { padding: 2.4rem 0 0.4rem; }
+  h2 {
+    display: flex; align-items: baseline; gap: 0.7rem;
+    margin: 0 0 0.9rem;
+    font: 600 1.22rem/1.4 var(--font-head);
+  }
+  h2 .num {
+    color: var(--rust);
+    font: 500 12px/1 var(--font-mono);
+    letter-spacing: 0.06em;
+  }
+  h3 { margin: 1.6rem 0 0.5rem; font: 500 1rem/1.5 var(--font-body); }
+  p { margin: 0 0 0.9rem; max-width: 42em; }
+  .muted { color: var(--muted); }
+  strong { font-weight: 500; color: var(--ink); }
+
+  code, .path {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    padding: 0.1em 0.35em;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    background: var(--sunk);
+    overflow-wrap: anywhere;
+  }
+
+  /* Two-site comparison */
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 1.1rem 0 1.2rem; }
+  .compare > div {
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+  }
+  .compare h3 { margin: 0 0 6px; font: 600 0.98rem/1.4 var(--font-body); }
+  .compare .site { color: var(--muted); font: 11px/1.6 var(--font-mono); margin: 0 0 8px; }
+  .compare ol { margin: 0; padding-left: 1.1rem; color: var(--ink-2); font-size: 13.5px; }
+  .compare li { margin: 0.25rem 0; }
+  .compare .verdict { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--line-2); font-size: 13px; color: var(--ink-2); }
+  .compare .verdict b { color: var(--rust); }
+
+  /* Tables */
+  .scroll { overflow-x: auto; margin: 1rem 0 1.2rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 720px; }
+  thead th {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--sunk);
+    color: var(--muted);
+    font: 500 11.5px/1.5 var(--font-body);
+    text-align: left;
+    white-space: nowrap;
+  }
+  tbody td { padding: 10px 12px; border-bottom: 1px solid var(--line-2); vertical-align: top; }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.n { width: 2.2rem; color: var(--faint); font: 11.5px/1.7 var(--font-mono); }
+  td.what { min-width: 150px; }
+  td.where { min-width: 120px; color: var(--ink-2); }
+  td.how { min-width: 250px; }
+  td.expect { min-width: 200px; color: var(--ink-2); }
+  td.how code { display: inline-block; margin: 1px 0; }
+
+  /* Steps */
+  ol.steps { margin: 1rem 0 1.2rem; padding: 0; list-style: none; counter-reset: step; }
+  ol.steps li {
+    position: relative;
+    margin: 0 0 10px;
+    padding: 11px 14px 11px 46px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    counter-increment: step;
+  }
+  ol.steps li::before {
+    position: absolute; top: 11px; left: 14px;
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    background: var(--rust);
+    color: #fff;
+    font: 500 11px/20px var(--font-mono);
+    text-align: center;
+    content: counter(step);
+  }
+  ol.steps .do { display: block; }
+  ol.steps .see { display: block; margin-top: 3px; color: var(--muted); font-size: 12.5px; }
+
+  /* Capability list */
+  .caps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 1rem 0 1.2rem; }
+  .cap { padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+  .cap b { display: block; margin-bottom: 2px; font-weight: 500; }
+  .cap span { color: var(--muted); font-size: 12.5px; }
+  .cap em { display: block; margin-top: 6px; color: var(--rust); font: 500 11px/1.4 var(--font-mono); font-style: normal; }
+
+  /* Scope */
+  .scope { margin: 1rem 0 1.2rem; padding: 0; list-style: none; }
+  .scope li {
+    display: grid; grid-template-columns: 92px 1fr; gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line-2);
+    font-size: 13.5px;
+  }
+  .scope li:last-child { border-bottom: 0; }
+  .tag {
+    align-self: start;
+    padding: 2px 7px;
+    border-radius: 3px;
+    font: 500 10.5px/1.6 var(--font-mono);
+    text-align: center;
+  }
+  .tag.out { background: var(--warn-soft); color: var(--warn); }
+  .tag.note { background: var(--rust-soft); color: var(--rust); }
+
+  /* Acceptance record */
+  .record-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0.8rem 0; }
+  .record-tools button {
+    padding: 7px 13px;
+    border: 1px solid var(--ink);
+    border-radius: 4px;
+    background: var(--ink);
+    color: var(--paper);
+    font: 500 12.5px/1.4 var(--font-body);
+    cursor: pointer;
+  }
+  .record-tools button.ghost { border-color: var(--line); background: var(--panel); color: var(--ink-2); }
+  .record-tools button:focus-visible { outline: 2px solid var(--rust); outline-offset: 2px; }
+  .record-tools .saved { color: var(--muted); font-size: 12px; }
+  table.record td { padding: 6px 8px; }
+  table.record input {
+    width: 100%;
+    padding: 5px 7px;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+    font-size: 12.5px;
+  }
+  table.record input:focus-visible { outline: 2px solid var(--rust); outline-offset: 0; }
+  table.record .item { color: var(--ink-2); }
+  table.record select {
+    width: 100%;
+    padding: 5px 6px;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+    font-size: 12.5px;
+  }
+
+  .callout {
+    margin: 1.1rem 0 1.3rem;
+    padding: 12px 15px;
+    border-left: 3px solid var(--rust);
+    background: var(--rust-soft);
+    font-size: 13.5px;
+    color: var(--ink-2);
+  }
+  .callout b { color: var(--ink); }
+
+  footer {
+    margin-top: 3rem;
+    padding-top: 1.2rem;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  @media (max-width: 720px) {
+    h1 { font-size: 1.62rem; }
+    .compare, .caps { grid-template-columns: 1fr; }
+    .scope li { grid-template-columns: 1fr; gap: 4px; }
+    .tag { justify-self: start; }
+    header.doc { padding-top: 2.2rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+
+<div class="wrap">
+
+  <header class="doc">
+    <p class="eyebrow">验收文档 · 2026 年 12 月</p>
+    <h1>MLOmics 原型验收手册</h1>
+    <p class="lede">这份文档给已经在使用正式站点的同事。目的只有一个：确认新的对话式工作台能不能覆盖你现在做的每一件事。不是评估视觉风格，也不是评审科学结论。</p>
+    <ul class="facts">
+      <li>正式站点 <b>http://43.166.2.29/</b></li>
+      <li>原型 <b>http://43.166.2.29/prototype/</b></li>
+      <li>全部 16 项约 <b>20 分钟</b></li>
+      <li>只走演示动线 <b>10 分钟</b></li>
+    </ul>
+  </header>
+
+  <section>
+    <h2><span class="num">01</span>怎么用这份文档</h2>
+    <p>开两个标签页：左边正式站点，右边原型。按第 3 节从上往下走，每一行都写清楚了「原型里怎么做」和「应该看到什么」。看到的内容和预期一致就在第 7 节记一笔，不一致就记下差异，这是我们最需要的信息。</p>
+    <p>如果只想先看效果，直接跳到第 4 节的十分钟动线。</p>
+    <div class="callout">
+      <b>先说清楚原型的性质。</b>它是一个设计原型：数据是 2026 年 12 月的本地快照，所有「运行」都是脚本化的演示流程，不连接计算后端，不产生真实的计算结果。验收的是<strong>流程与信息是否覆盖</strong>，不是算得对不对。第 6 节列出了明确不在范围内的项目。
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">02</span>两个站点，一句话区别</h2>
+    <div class="compare">
+      <div>
+        <h3>正式站点</h3>
+        <p class="site">http://43.166.2.29/</p>
+        <ol>
+          <li>选择研究</li>
+          <li>选择任务与方法</li>
+          <li>填写参数</li>
+          <li>点运行，等任务</li>
+          <li>回到结果页看指标</li>
+        </ol>
+        <p class="verdict">表单驱动，路径固定，每一步都要自己点。</p>
+      </div>
+      <div>
+        <h3>原型</h3>
+        <p class="site">http://43.166.2.29/prototype/</p>
+        <ol>
+          <li>用一句话说目标</li>
+          <li>Helix 拆成可执行步骤</li>
+          <li>长任务前弹确认门</li>
+          <li>右侧工作区出结果</li>
+          <li>结果可下载、可回到对话追问</li>
+        </ol>
+        <p class="verdict">对话驱动，路径由系统安排。<b>同样一件事，正式站点要点五次，原型说一句。</b></p>
+      </div>
+    </div>
+    <p class="muted">两侧的页面导航都还在：左侧「队列 / 基准 / 分析 / 运行 / 下载 / 资源」在原型里保留，用来快速跳到某个区；区别是主入口从表单变成了中栏的输入框。</p>
+  </section>
+
+  <section>
+    <h2><span class="num">03</span>逐项对照</h2>
+    <p>下表左三列是你在正式站点上做的事和入口，右两列是原型里对应的做法和预期结果。表中出现的<code>花括号</code>内容可以直接复制到原型输入框里发送。</p>
+
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th class="n">#</th><th>你在正式站点做的事</th><th>正式站点入口</th><th>原型里怎么做</th><th>验收时应看到</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="n">1</td>
+            <td class="what">浏览全部研究，确认数据集清单</td>
+            <td class="where"><code>/studies</code></td>
+            <td class="how">打开原型，右侧「矩阵覆盖」表，或点左侧「队列」</td>
+            <td class="expect">33 行队列，按「表型与亚型 / 偏生存 / 稀疏」分组，每行显示患者数与运行次数</td>
+          </tr>
+          <tr>
+            <td class="n">2</td>
+            <td class="what">查看某个研究的详情：样本、组学、标签、临床、生存</td>
+            <td class="where"><code>/studies/{id}</code></td>
+            <td class="how">点覆盖表里任意一行，或点左侧「队列」</td>
+            <td class="expect">该队列卡片：分子类别、已发布视图、已索引、标签集、生存终点、本地运行数，以及一条从患者到 GDC 文件的溯源链</td>
+          </tr>
+          <tr>
+            <td class="n">3</td>
+            <td class="what">查某个基因的差异表达 / 找标志基因</td>
+            <td class="where"><code>/studies/{id}/explore</code></td>
+            <td class="how"><code>BRCA 里哪些基因区分标签 1 和 0？</code></td>
+            <td class="expect">四个步骤依次完成（解析分组 → 就绪检查 → 运行 → 汇总），出现火山图与最强基因表（12 行，含 ESR1、GREB1）</td>
+          </tr>
+          <tr>
+            <td class="n">4</td>
+            <td class="what">在结果工作区看图和表</td>
+            <td class="where"><code>/studies/{id}/results</code></td>
+            <td class="how">点回复里产物卡上的「在工作区打开」</td>
+            <td class="expect">右侧新增火山图页签：散点图、最强基因表、下方四个产物文件</td>
+          </tr>
+          <tr>
+            <td class="n">5</td>
+            <td class="what">分类基准</td>
+            <td class="where"><code>/benchmark/classification</code></td>
+            <td class="how">左侧「基准」→「表型」轨道</td>
+            <td class="expect">5 张任务卡（Pan-cancer、BRCA PAM50、ESCA histology、ESCA site holdout、LGG grade），每张显示当前最高分</td>
+          </tr>
+          <tr>
+            <td class="n">6</td>
+            <td class="what">聚类基准</td>
+            <td class="where"><code>/benchmark/clustering</code></td>
+            <td class="how">左侧「基准」→「亚型」轨道</td>
+            <td class="expect">2 张任务卡（BRCA clustering、ESCA clustering），指标 ARI</td>
+          </tr>
+          <tr>
+            <td class="n">7</td>
+            <td class="what">填补基准</td>
+            <td class="where"><code>/benchmark/imputation</code></td>
+            <td class="how">左侧「基准」→「重建」轨道</td>
+            <td class="expect">3 张任务卡（BRCA reconstruction、BRCA PAM50 missing、BRCA PFI missing），指标 RMSE / Macro-F1 / C-index</td>
+          </tr>
+          <tr>
+            <td class="n">8</td>
+            <td class="what">生存分析（正式站点里只有分析工具，没有独立基准）</td>
+            <td class="where"><code>/analysis</code></td>
+            <td class="how">左侧「基准」→「生存」轨道</td>
+            <td class="expect">3 张任务卡（BRCA PFI、KIRC OS、LUAD OS），指标为三年 Uno C-index</td>
+          </tr>
+          <tr>
+            <td class="n">9</td>
+            <td class="what">对照已发表的榜单数字</td>
+            <td class="where">基准页内的官方结果</td>
+            <td class="how">点任意任务卡进入任务页</td>
+            <td class="expect">排名条 + 排名表：官方方法、外部实现（◆ 标记）、本地运行、与已发布值的差值（低于 0.05 标红）</td>
+          </tr>
+          <tr>
+            <td class="n">10</td>
+            <td class="what">跑一个基准任务</td>
+            <td class="where">基准页 → 选参数 → 提交</td>
+            <td class="how"><code>/run XGBoost</code>，或点任务页的「运行这个任务」</td>
+            <td class="expect">三步计划（就绪检查 → 训练 → 评分），进度条推进，结果并入排名表</td>
+          </tr>
+          <tr>
+            <td class="n">11</td>
+            <td class="what">15 个下游分析工具</td>
+            <td class="where"><code>/analysis</code></td>
+            <td class="how">左侧「分析」→ 按四组排列的 15 个按钮，点任意一个</td>
+            <td class="expect">自动发起一次对话并运行该工具；火山图、GO 富集、聚类结果会渲染成图表</td>
+          </tr>
+          <tr>
+            <td class="n">12</td>
+            <td class="what">检索 STRING / KEGG 基因映射</td>
+            <td class="where"><code>/resources</code></td>
+            <td class="how">左侧「资源」→ 输入框填 <code>ESR1</code> → 点「搜索」</td>
+            <td class="expect">表格按基因过滤；下方可打开 25 套标签体系总表</td>
+          </tr>
+          <tr>
+            <td class="n">13</td>
+            <td class="what">查看下载清单与文件大小</td>
+            <td class="where"><code>/download</code></td>
+            <td class="how">左侧「下载」</td>
+            <td class="expect">六类特征在四个视图下的维度表；每个队列的视图可用性；视图从属关系；甲基化探针空间；各类别零值与缺失结构</td>
+          </tr>
+          <tr>
+            <td class="n">14</td>
+            <td class="what">导入数据、建立索引</td>
+            <td class="where"><code>/data</code></td>
+            <td class="how"><code>把还没有本地矩阵的队列索引好</code></td>
+            <td class="expect">三步计划，第二步前弹出确认门（显示要下载的矩阵数），点「下载」后覆盖矩阵的方块变满</td>
+          </tr>
+          <tr>
+            <td class="n">15</td>
+            <td class="what">查看运行记录、排查失败</td>
+            <td class="where"><code>/runs</code></td>
+            <td class="how">左侧「运行」；或输入 <code>还有失败的运行吗？</code></td>
+            <td class="expect">任务表（状态、指标）；诊断对话给出失败原因，并提供「归档已被取代的失败」</td>
+          </tr>
+          <tr>
+            <td class="n">16</td>
+            <td class="what">使用助手</td>
+            <td class="where"><code>/agent</code></td>
+            <td class="how">不需要单独页面：中栏整条对话就是助手</td>
+            <td class="expect">随时可以打断、追问、切换上下文芯片；长任务后可继续别的工作</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">04</span>十分钟演示动线</h2>
+    <p>按这个顺序走一遍，能看到原型的全部交互形态：对话、计划、确认门、产物、后台任务、语言切换、状态复位。</p>
+    <ol class="steps">
+      <li><span class="do">打开原型首页，右侧已经是总览</span><span class="see">33 个队列、10,651 名肿瘤患者、296 个矩阵、54 个基准结果集</span></li>
+      <li><span class="do">在「矩阵覆盖」里点 <strong>BRCA</strong> 那一行</span><span class="see">右侧切换到 BRCA 卡片，底部出现溯源链：患者 → 样本 → 管 → 分装 → source_id → GDC 文件 UUID</span></li>
+      <li><span class="do">输入 <code>BRCA 里哪些基因区分标签 1 和 0？</code></span><span class="see">四个步骤依次变绿，火山图与最强基因表出现</span></li>
+      <li><span class="do">点产物卡上的「在工作区打开」</span><span class="see">右侧新增火山图页签，图下方有四个产物文件</span></li>
+      <li><span class="do">输入 <code>跑表型轨道，按 Macro-F1 排名</code></span><span class="see">计划 → 任务卡网格 → 排名表；本地列与已发布列并排</span></li>
+      <li><span class="do">点任意任务卡</span><span class="see">排名条、官方/外部/本地三列、差值；右下角「运行这个任务」</span></li>
+      <li><span class="do">输入 <code>BRCA PFI 用三年 C-index 评分</code></span><span class="see">弹出确认门；点确认后出现后台任务进度条</span></li>
+      <li><span class="do">点右上角「中文」</span><span class="see">整页切换为中文，对话里已生成的内容不改写</span></li>
+      <li><span class="do">点左侧「新会话」</span><span class="see">回到首页；输入框仍然可用（验证状态正确复位，不会卡死）</span></li>
+    </ol>
+    <p class="muted">每一步都配有后续按钮，可以直接点「查看」「核对」「准备」继续，不需要记住关键词。</p>
+  </section>
+
+  <section>
+    <h2><span class="num">05</span>原型比正式站点多出来的能力</h2>
+    <p>这些不是界面美化，而是正式站点目前没有的信息结构。如果它们对你有用，请在验收记录里单独标注。</p>
+    <div class="caps">
+      <div class="cap"><b>四条基准轨道</b><span>表型、亚型、生存、重建，取代原来的三个任务页签。</span><em>13 个冻结任务</em></div>
+      <div class="cap"><b>33 个癌种与完整患者口径</b><span>10,651 名肿瘤患者、1,094 名正常样本、713 例配对。</span><em>较 v1 的 20 队列 / 8,314 扩大</em></div>
+      <div class="cap"><b>六类分子数据、四种矩阵视图</b><span>基因表达、miRNA、isoform、甲基化、拷贝数、蛋白组；Full / Aligned / Top / Normal。</span><em>296 个矩阵</em></div>
+      <div class="cap"><b>25 套标签体系</b><span>分子分型、研究聚类、临床与组织学三类家族，每套标注类别数与患者数。</span><em>含最小类筛选说明</em></div>
+      <div class="cap"><b>四个生存终点</b><span>OS、DSS、DFI、PFI，各带合格患者数与事件数。</span><em>按患者关联</em></div>
+      <div class="cap"><b>数据可信度证据</b><span>23.5 亿条派生条目与原始值比对，0 处不符；视图从属关系、探针空间、取值结构。</span><em>容差 1e-9</em></div>
+      <div class="cap"><b>上下文芯片与两种自主模式</b><span>把队列、视图、轨道挂成芯片交给助手；「先问再做」与「直接执行」随时切换。</span><em>长任务前仍有确认门</em></div>
+      <div class="cap"><b>中英双语</b><span>右上角切换，记住选择；已生成的对话不改写。</span><em>EN | 中文</em></div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">06</span>不在本次验收范围</h2>
+    <p>以下是有意为之，不是缺陷。验收时如果遇到，请按这一节的口径记录，不必作为问题提交。</p>
+    <ul class="scope">
+      <li><span class="tag out">不连后端</span><span>原型的「运行」是脚本化演示，不提交真实任务，不产生真实计算结果。</span></li>
+      <li><span class="tag out">分值为演示值</span><span>基准分数按已发表结果的量级构造，页面顶部已注明「not the official export」。不要用它们做科学结论。</span></li>
+      <li><span class="tag out">占位内容</span><span>GO 富集表是全站唯一的占位数据，页面上标注为 stand-in。</span></li>
+      <li><span class="tag out">查询是场景化</span><span>差异表达演示固定在 BRCA 的 1 vs 0 对比，不支持任意基因、任意队列的实时查询。</span></li>
+      <li><span class="tag out">不能真的下载</span><span>下载页展示维度与可用性，不提供文件下载。</span></li>
+      <li><span class="tag note">指标换了口径</span><span>原型采用新论文的指标（Macro-F1、ARI、Uno C-index、RMSE），不再显示 v1 的 PREC / NMI / ARI 与三档缺失率。需要 v1 榜单请继续用正式站点。</span></li>
+      <li><span class="tag note">队列改过名</span><span>GS-BRCA → BRCA、GS-COAD → COAD、GS-GBM → GBM、GS-LGG → LGG、GS-OV → OV；Imp-* 系列并入「重建」轨道。</span></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2><span class="num">07</span>验收记录</h2>
+    <p>边验边填。填写内容只保存在你自己的浏览器里；需要发给我们可以点「复制为文本」，直接粘贴到邮件或群里。</p>
+    <div class="record-tools">
+      <button type="button" id="copy">复制为文本</button>
+      <button type="button" class="ghost" id="clear">清空</button>
+      <span class="saved" id="saved" aria-live="polite"></span>
+    </div>
+    <div class="scroll">
+      <table class="record">
+        <thead>
+          <tr><th class="n">#</th><th>验收项</th><th style="width:110px">结果</th><th>备注 / 差异</th></tr>
+        </thead>
+        <tbody id="record-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">08</span>反馈什么最有价值</h2>
+    <p>三类信息对我们最重要，按优先级排列：</p>
+    <ol class="steps">
+      <li><span class="do">覆盖缺口：正式站点能做、原型做不到的事</span><span class="see">请写清你在正式站点的哪个页面、做什么操作，期望在原型里得到什么。</span></li>
+      <li><span class="do">流程不顺：能做但要绕路</span><span class="see">比如某一步需要反复切换页面，或者助手没有理解你的说法。</span></li>
+      <li><span class="do">信息缺失：结果里少了你需要的字段</span><span class="see">比如排名表缺了标准差、某张卡片缺了样本筛选条件。</span></li>
+    </ol>
+    <p class="muted">视觉细节可以在下一轮处理，先把功能面确认下来。</p>
+  </section>
+
+  <footer>
+    MLOmics 原型验收手册 · 正式站点 http://43.166.2.29/ · 原型 http://43.166.2.29/prototype/
+  </footer>
+
+</div>
+
+<script>
+  (function () {
+    var ITEMS = [
+      "浏览全部队列与数据集清单",
+      "查看单个队列详情（样本、组学、标签、生存、溯源链）",
+      "基因差异表达 / 标志基因查询",
+      "在结果工作区查看图表与产物",
+      "分类基准（表型轨道）",
+      "聚类基准（亚型轨道）",
+      "填补基准（重建轨道）",
+      "生存基准（时间-事件轨道）",
+      "与已发表榜单对照",
+      "运行一个基准任务",
+      "15 个下游分析工具",
+      "STRING / KEGG 资源检索",
+      "下载清单与特征维度",
+      "数据导入与索引",
+      "运行记录与失败排查",
+      "助手对话"
+    ];
+    var KEY = "mlomics-acceptance-v1";
+    var body = document.getElementById("record-body");
+    var saved = document.getElementById("saved");
+
+    function load() {
+      try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { return {}; }
+    }
+    function save(data) {
+      try {
+        localStorage.setItem(KEY, JSON.stringify(data));
+        saved.textContent = "已保存到本浏览器";
+        clearTimeout(save.timer);
+        save.timer = setTimeout(function () { saved.textContent = ""; }, 1600);
+      } catch (e) { /* private mode */ }
+    }
+
+    var data = load();
+    ITEMS.forEach(function (label, i) {
+      var tr = document.createElement("tr");
+      var tdN = document.createElement("td");
+      tdN.className = "n";
+      tdN.textContent = String(i + 1);
+      var tdItem = document.createElement("td");
+      tdItem.className = "item";
+      tdItem.textContent = label;
+
+      var tdResult = document.createElement("td");
+      var select = document.createElement("select");
+      select.id = "result-" + (i + 1);
+      ["", "通过", "部分通过", "不通过"].forEach(function (opt) {
+        var o = document.createElement("option");
+        o.value = opt;
+        o.textContent = opt || "—";
+        select.appendChild(o);
+      });
+      select.value = (data[i + 1] && data[i + 1].result) || "";
+      select.addEventListener("change", function () {
+        data[i + 1] = { result: select.value, note: input.value };
+        save(data);
+      });
+      tdResult.appendChild(select);
+
+      var tdNote = document.createElement("td");
+      var input = document.createElement("input");
+      input.type = "text";
+      input.id = "note-" + (i + 1);
+      input.placeholder = "差异或补充说明";
+      input.value = (data[i + 1] && data[i + 1].note) || "";
+      input.addEventListener("input", function () {
+        data[i + 1] = { result: select.value, note: input.value };
+        save(data);
+      });
+      tdNote.appendChild(input);
+
+      tr.appendChild(tdN);
+      tr.appendChild(tdItem);
+      tr.appendChild(tdResult);
+      tr.appendChild(tdNote);
+      body.appendChild(tr);
+    });
+
+    function asText() {
+      var lines = ["MLOmics 原型验收记录", "站点：http://43.166.2.29/prototype/", ""];
+      ITEMS.forEach(function (label, i) {
+        var row = data[i + 1] || {};
+        lines.push((i + 1) + ". " + label + " —— " + (row.result || "未填") + (row.note ? "（" + row.note + "）" : ""));
+      });
+      return lines.join("\n");
+    }
+
+    document.getElementById("copy").addEventListener("click", function () {
+      var text = asText();
+      function fallback() {
+        var helper = document.createElement("textarea");
+        helper.value = text;
+        document.body.appendChild(helper);
+        helper.select();
+        try { document.execCommand("copy"); } catch (e) { /* ignore */ }
+        document.body.removeChild(helper);
+        saved.textContent = "已选中，按 ⌘C 复制";
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          saved.textContent = "已复制到剪贴板";
+        }).catch(fallback);
+      } else {
+        fallback();
+      }
+    });
+
+    document.getElementById("clear").addEventListener("click", function () {
+      data = {};
+      save(data);
+      document.querySelectorAll("#record-body select").forEach(function (s) { s.value = ""; });
+      document.querySelectorAll("#record-body input").forEach(function (i) { i.value = ""; });
+    });
+  })();
+</script>

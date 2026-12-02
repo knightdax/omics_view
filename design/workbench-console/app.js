@@ -484,18 +484,20 @@ function route(text) {
   if (t.startsWith("/diagnose")) return scenarioDiagnose;
 
   if (/label system|label set|how many labels|classes|标签体系|标签集|分型|\bgrades?\b/.test(t)) return scenarioLabels;
-  if (/what does the collection|composition|nested|funnel|cohort size|覆盖|组成|包含什么|有哪些数据/.test(t)) return scenarioCoverage;
+  if (/what does the collection|composition|nested|funnel|cohort size|有什么|覆盖|组成|包含什么|有哪些数据/.test(t)) return scenarioCoverage;
   if (/time-to-event|survival|c-index|uno|\bpfi\b|\bos\b|\bdss\b|\bdfi\b|kaplan|cox|生存|预后/.test(t)) return () => scenarioTrack("time-to-event");
   if (/reconstruct|withhold|missing modal|imput|重建|填补|缺失模态/.test(t)) return () => scenarioTrack("reconstruction");
-  if (/subtyp|cluster|\bari\b|silhouette|聚类|亚型/.test(t)) return () => scenarioTrack("subtyping");
-  if (/phenotype|pam50|histology|holdout|grade|macro-f1|表型|分级/.test(t)) return () => scenarioTrack("phenotype");
-  if (/paper|publish|compare|below|trail|论文|对照|对比/.test(t)) return scenarioCompare;
-  if (/fail|diagnos|error|broken|run log|失败|报错|日志/.test(t)) return scenarioDiagnose;
+  // Enrichment and differential tests must resolve before the track keywords, because
+  // their prompts mention genes and subtypes by name.
+  if (/go enrichment|gsea|kegg|pathway|富集|通路/.test(t)) return scenarioGO;
   if (/volcano|gene|marker|differential|火山|基因|差异|标记/.test(t)) return scenarioVolcano;
+  if (/subtyp|cluster|\bari\b|silhouette|聚类|亚型/.test(t)) return () => scenarioTrack("subtyping");
+  if (/paper|publish|below|trail|compare|论文|对照|对比/.test(t)) return scenarioCompare;
+  if (/phenotype|pam50|histology|holdout|grade|macro-f1|表型|分级/.test(t)) return () => scenarioTrack("phenotype");
+  if (/fail|diagnos|error|broken|run log|失败|报错|日志/.test(t)) return scenarioDiagnose;
   if (/index|ingest|download|索引|下载|准备/.test(t)) return scenarioIngest;
   if (/heatmap|box plot|dot plot|single gene|consensus|cluster tracking|热图|箱线|点图|单基因|一致性|聚类追踪/.test(t)) return scenarioTool;
   if (/what can i run|most informative|ready for|现在在|最值得|准备好做/.test(t)) return scenarioBrief;
-  if (/go enrichment|gsea|kegg|pathway|富集|通路/.test(t)) return scenarioGO;
   return scenarioUnknown;
 }
 
