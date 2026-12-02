@@ -429,6 +429,7 @@ function renderHome() {
       <div><i class="idle"></i><span><strong>${tr("{n} failed runs, none still blocking", { n: window.RUN_TOTALS.failed })}</strong><p>${tr("Every failed method has a later successful run. The last NEMO failure was a missing R function.")}</p></span><button class="btn small" data-go="diagnose">${tr("Review")}</button></div>
       <div><i class="idle"></i><span><strong>${tr("{n} cohorts have no local matrix", { n: missing })}</strong><p>${tr("Top scale for all of them is 4 matrices each. The collection is published and ready to index.")}</p></span><button class="btn small" data-go="ingest">${tr("Prepare")}</button></div>
     </div>
+    <p class="home-tour"><button class="btn ghost small" type="button" data-open-tour>${tr("See everything the workbench can do")} →</button></p>
     <div class="block-label">${tr("Ask for it in the composer")} <span>${tr("every view works from chat")}</span></div>
     <div class="quick">
       <button class="quick-card" data-go="query">${tr("Read a gene across samples")}<code>查 ESR1 在 BRCA 里的表达</code></button>
@@ -463,6 +464,8 @@ function renderHome() {
       </button>
     </div>
   </div>`);
+  const tourLink = home.querySelector("[data-open-tour]");
+  if (tourLink) tourLink.onclick = () => openTour();
   home.querySelectorAll("[data-go]").forEach((button) => {
     button.onclick = () => send(PROMPTS[button.dataset.go]);
   });

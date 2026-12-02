@@ -1209,3 +1209,135 @@ async function scenarioListIntent() {
     [tr("What does the collection contain?"), "这个集合包含什么？"],
   ]);
 }
+
+/* ---------- Capability tour ---------- */
+
+const TOUR = [
+  {
+    group: "Data at a glance",
+    items: [
+      { title: "Matrix coverage", desc: "33 cohorts, four views, six categories, one square per matrix.", run: () => openView("overview") },
+      { title: "Cohort detail", desc: "Patients, labels, survival endpoints and the path back to the source file.", run: () => { openView("studies"); } },
+      { title: "Label systems", desc: "25 label sets in three families, each with its minimum-class screen.", run: () => openLabelsTab() },
+      { title: "Collection composition", desc: "Nested availability from 10,651 patients down to 5,709.", run: () => send("这个集合包含什么？") },
+      { title: "All cohorts", desc: "The full cohort table with patients and label sets.", run: () => send("看看有哪些队列") },
+    ],
+  },
+  {
+    group: "Query a feature",
+    items: [
+      { title: "Read one gene", desc: "Values across every sample, with mean, spread and distribution.", run: () => send("查 ESR1 在 BRCA 里的表达") },
+      { title: "Compare two genes", desc: "Scatter and Pearson r between two features.", run: () => send("查 ESR1 和 GREB1 的相关性") },
+      { title: "Export sample values", desc: "Download the per-sample table as CSV.", run: () => send("查 TP53 在 BRCA 里的表达") },
+    ],
+  },
+  {
+    group: "Benchmark",
+    items: [
+      { title: "Four tracks, 13 tasks", desc: "Phenotype, subtyping, time-to-event and reconstruction.", run: () => openView("benchmark") },
+      { title: "Phenotype ranking", desc: "Macro-F1 across five tasks, official and external.", run: () => send("跑表型轨道，按 Macro-F1 排名") },
+      { title: "Subtyping", desc: "ARI without labels, BRCA and ESCA.", run: () => send("对 BRCA 和 ESCA 聚类，比较 ARI") },
+      { title: "Survival", desc: "Three-year Uno C-index on BRCA PFI, KIRC OS, LUAD OS.", run: () => send("BRCA PFI 用三年 C-index 评分") },
+      { title: "Reconstruction", desc: "Withhold a modality, rebuild it, then reuse it.", run: () => send("遮住 BRCA 的甲基化再重建") },
+      { title: "Against the paper", desc: "Local score, published score and the gap per method.", run: () => send("为什么本地 PAM50 模型比论文低？") },
+    ],
+  },
+  {
+    group: "Run something",
+    items: [
+      { title: "Run a model", desc: "Pick method, view and category, then submit.", run: () => send("在 BRCA 上跑 XGBoost") },
+      { title: "Downstream analysis", desc: "15 tools with parameters, logs and artifacts.", run: () => openView("analysis") },
+      { title: "GO enrichment", desc: "Enrichment over the significant genes.", run: () => send("跑 GO 富集") },
+      { title: "Watch a job", desc: "Status, log tail and downloadable artifacts.", run: () => openView("runs") },
+    ],
+  },
+  {
+    group: "Download and ingest",
+    items: [
+      { title: "Filter and select", desc: "615 matrices by cohort, view and category, sized before fetching.", run: () => openView("downloads") },
+      { title: "Assemble a list", desc: "Put a batch in the cart and produce its manifest.", run: () => send("下载 BRCA 的 Top 甲基化数据") },
+      { title: "Index a cohort", desc: "Fetch and index matrices that are not local yet.", run: () => send("把还没有本地矩阵的队列索引好") },
+    ],
+  },
+  {
+    group: "Find and fix",
+    items: [
+      { title: "Failed runs", desc: "Which failures still matter, and which are superseded.", run: () => send("还有失败的运行吗？") },
+      { title: "Gene mappings", desc: "STRING and KEGG identifiers from the shipped files.", run: () => send("ESR1 的 STRING 编号") },
+      { title: "Source validation", desc: "2.35 billion derived entries compared, no mismatch.", run: () => openView("overview") },
+    ],
+  },
+];
+
+let tourReturnFocus = null;
+
+function openTour() {
+  if (document.querySelector(".tour-overlay")) return;
+  tourReturnFocus = document.activeElement;
+
+  const overlay = el(`
+    <div class="tour-overlay" role="dialog" aria-modal="true" aria-labelledby="tour-title">
+      <div class="tour-sheet">
+        <header class="tour-head">
+          <div>
+            <p class="tour-eyebrow">${tr("Capabilities")}</p>
+            <h2 id="tour-title">${tr("What the workbench can do")}</h2>
+            <p class="tour-sub">${tr("Every item below runs from this window. Pick one and watch the workspace answer.")}</p>
+          </div>
+          <button class="tour-close" type="button" aria-label="${tr("Close")}">×</button>
+        </header>
+        <div class="tour-body"></div>
+        <footer class="tour-foot">
+          <span>${tr("Or type in the composer — try /query, /run, /download.")}</span>
+          <button class="btn ghost small" type="button" data-tour-chat>${tr("Back to the conversation")}</button>
+        </footer>
+      </div>
+    </div>`);
+
+  const body = $(".tour-body", overlay);
+  for (const group of TOUR) {
+    const section = el(`<section class="tour-group"><h3>${tr(group.group)}</h3><div class="tour-items"></div></section>`);
+    for (const item of group.items) {
+      const button = el(`<button class="tour-item" type="button">
+        <strong>${tr(item.title)}</strong>
+        <span>${tr(item.desc)}</span>
+      </button>`);
+      button.onclick = () => {
+        closeTour();
+        item.run();
+      };
+      $(".tour-items", section).append(button);
+    }
+    body.append(section);
+  }
+
+  const close = () => closeTour();
+  $(".tour-close", overlay).onclick = close;
+  $("[data-tour-chat]", overlay).onclick = close;
+  overlay.addEventListener("click", (event) => {
+    if (event.target === overlay) close();
+  });
+
+  document.body.append(overlay);
+  document.body.classList.add("tour-open");
+  $(".tour-close", overlay).focus();
+}
+
+function closeTour() {
+  const overlay = document.querySelector(".tour-overlay");
+  if (!overlay) return;
+  overlay.remove();
+  document.body.classList.remove("tour-open");
+  if (tourReturnFocus && tourReturnFocus.isConnected) tourReturnFocus.focus();
+  tourReturnFocus = null;
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.querySelector(".tour-overlay")) {
+    event.preventDefault();
+    closeTour();
+  }
+});
+
+const tourButton = document.getElementById("tour");
+if (tourButton) tourButton.addEventListener("click", openTour);
