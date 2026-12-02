@@ -1141,10 +1141,11 @@ async function scenarioUnknown() {
 const VIEWS = {
   overview: ["Overview", renderOverview],
   studies: ["Studies", renderStudies],
+  query: ["Query", (pane) => renderQuery(pane)],
   benchmark: ["Benchmark", renderBenchmark],
   analysis: ["Analysis", renderAnalysis],
   runs: ["Runs", renderRuns],
-  downloads: ["Downloads", renderDownloads],
+  downloads: ["Downloads", (pane) => renderDownloadsWorkflow(pane)],
   resources: ["Resources", renderResources],
 };
 
@@ -1259,7 +1260,7 @@ function openTaskTab(taskId) {
     pane.append(rankPanel);
     const actions = el('<div class="followups"></div>');
     const run = el(`<button class="btn small" type="button">${tr("Run this task")}</button>`);
-    run.onclick = () => send(`/run ${task.official[0][0]} on ${task.name}`);
+    run.onclick = () => openRunForm({ kind: "benchmark", task });
     actions.append(run);
     pane.append(actions);
   });
@@ -1285,7 +1286,7 @@ function renderAnalysis(pane) {
     const block = el(`<section><h3>${tr(group)}</h3><div class="tool-grid"></div></section>`);
     for (const tool of tools) {
       const button = el(`<button class="btn" type="button">${tr(tool)}</button>`);
-      button.onclick = () => send(`Run ${tool} on the selected study.`);
+      button.onclick = () => openRunForm({ kind: "analysis", tool });
       $(".tool-grid", block).append(button);
     }
     wrap.append(block);
@@ -1311,10 +1312,14 @@ function renderRuns(pane) {
   pane.append(head);
   const table = el('<table class="runs-table"></table>');
   for (const run of window.RUNS) {
-    table.append(el(`<tr>
+    const row = el(`<tr class="${run.demo ? "clickable" : ""}">
       <td class="t">${tr(run.time)}</td><td><code>${run.cohort}</code></td><td>${tr(run.method)}</td>
       <td class="s">${statusMark(run.status)}</td>
-      <td class="r">${run.result}</td></tr>`));
+      <td class="r">${run.result}</td></tr>`);
+    if (run.demo && typeof demoJobs !== "undefined" && demoJobs.has(run.id)) {
+      row.onclick = () => openJobTab(demoJobs.get(run.id));
+    }
+    table.append(row);
   }
   pane.append(table);
   void failed;

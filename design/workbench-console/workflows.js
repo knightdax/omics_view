@@ -1,0 +1,800 @@
+// Workflow views for the prototype: gene query, download cart, parameterised runs.
+// Every number on these screens is generated from a fixed seed so a demo is repeatable;
+// none of it is a computation. In the product these panels call the same backend
+// endpoints the live portal uses (/api/query, /api/data/download, /api/jobs).
+
+/* ---------- Deterministic demo values ---------- */
+
+function hashSeed(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function randomFrom(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function gaussianFrom(rnd) {
+  const u = Math.max(rnd(), 1e-12);
+  const v = rnd();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+const QUERY_GENES = ["ESR1", "GREB1", "TP53", "PIK3CA", "BRCA1", "GATA3", "DBNDD2", "KRT8P41"];
+
+function geneProfile(gene) {
+  const hit = window.VOLCANO.find((row) => row[0] === gene);
+  const seed = hashSeed(gene);
+  return {
+    base: 6.4 + (seed % 90) / 24,
+    diff: hit ? hit[1] : ((seed % 200) - 100) / 120,
+  };
+}
+
+const _sampleCache = new Map();
+
+function cohortSamples(cohortId) {
+  if (_sampleCache.has(cohortId)) return _sampleCache.get(cohortId);
+  const cohort = window.COHORT_BY_ID[cohortId] || window.COHORT_BY_ID.BRCA;
+  const n = cohort.samples;
+  const labelSet = window.LABELS.find((item) => item.cohort === cohort.id);
+  const k = Math.max(2, Math.min(6, labelSet ? labelSet.k : 2));
+  const shares = [0.53, 0.06, 0.18, 0.13, 0.1, 0.06].slice(0, k);
+  const total = shares.reduce((sum, x) => sum + x, 0);
+  const counts = shares.map((x) => Math.round((x / total) * n));
+  counts[0] += n - counts.reduce((sum, x) => sum + x, 0);
+
+  const samples = [];
+  let label = 0;
+  for (let i = 0; i < n; i++) {
+    while (counts[label] === 0) label = (label + 1) % k;
+    counts[label] -= 1;
+    samples.push({
+      id: cohort.id + "-" + String(i + 1).padStart(4, "0"),
+      label,
+    });
+  }
+  _sampleCache.set(cohortId, samples);
+  return samples;
+}
+
+function sampleValue(cohortId, gene, sampleIndex, label) {
+  const profile = geneProfile(gene);
+  const rnd = randomFrom(hashSeed(cohortId + "|" + gene + "|" + sampleIndex));
+  return profile.base + (label === 1 ? profile.diff : 0) + gaussianFrom(rnd) * 0.85;
+}
+
+function featureStats(values) {
+  const n = values.length;
+  const mean = values.reduce((sum, v) => sum + v, 0) / n;
+  const variance = values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / Math.max(1, n - 1);
+  const sorted = [...values].sort((a, b) => a - b);
+  return {
+    n,
+    mean,
+    sd: Math.sqrt(variance),
+    min: sorted[0],
+    max: sorted[n - 1],
+    q1: sorted[Math.floor(n * 0.25)],
+    median: sorted[Math.floor(n * 0.5)],
+    q3: sorted[Math.floor(n * 0.75)],
+  };
+}
+
+function pearson(pairs) {
+  const n = pairs.length;
+  const mx = pairs.reduce((s, p) => s + p[0], 0) / n;
+  const my = pairs.reduce((s, p) => s + p[1], 0) / n;
+  let num = 0;
+  let dx = 0;
+  let dy = 0;
+  for (const [x, y] of pairs) {
+    num += (x - mx) * (y - my);
+    dx += (x - mx) ** 2;
+    dy += (y - my) ** 2;
+  }
+  return num / Math.sqrt(dx * dy || 1);
+}
+
+function histogram(values, bins = 16) {
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const width = (hi - lo) / bins || 1;
+  const counts = new Array(bins).fill(0);
+  for (const v of values) {
+    const index = Math.min(bins - 1, Math.floor((v - lo) / width));
+    counts[index] += 1;
+  }
+  return { lo, hi, width, counts, max: Math.max(...counts) };
+}
+
+/* ---------- Gene query ---------- */
+
+const queryState = { cohort: "BRCA", view: "Top", category: "Gene", gene: "ESR1", gene2: "GREB1" };
+
+function renderQuery(pane) {
+  pane.append(el(`<p class="note" style="margin-top:0">${tr("Pick a cohort, a view and a category, then read one feature across every sample. Values here are generated for the demo.")}</p>`));
+
+  const form = el(`
+    <article class="panel query-form">
+      <header class="panel-head"><div><h2>${tr("Feature query")}</h2><p>${tr("Same scope as the live Explore page: cohort, view, category, feature.")}</p></div></header>
+      <div class="query-row">
+        <label>${tr("Cohort")}<select id="q-cohort"></select></label>
+        <label>${tr("View")}<select id="q-view"></select></label>
+        <label>${tr("Category")}<select id="q-category"></select></label>
+        <label class="wide">${tr("Feature")}<input id="q-gene" list="q-gene-list" value="${queryState.gene}" /><datalist id="q-gene-list"></datalist></label>
+        <button class="btn solid small" type="button" id="q-run">${tr("Query")}</button>
+      </div>
+      <div class="query-row second">
+        <label class="wide">${tr("Second feature, for correlation")}<input id="q-gene2" list="q-gene-list" value="${queryState.gene2}" /></label>
+      </div>
+    </article>`);
+
+  const cohorts = $("select#q-cohort", form);
+  for (const c of window.COHORTS) cohorts.append(el(`<option value="${c.id}">${c.id} · ${tr(c.name)}</option>`));
+  cohorts.value = queryState.cohort;
+
+  const views = $("select#q-view", form);
+  for (const v of window.VIEWS) views.append(el(`<option value="${v}">${v}</option>`));
+  views.value = queryState.view;
+
+  const categories = $("select#q-category", form);
+  for (const o of window.OMICS) categories.append(el(`<option value="${o.id}">${tr(o.label)}</option>`));
+  categories.value = queryState.category;
+
+  const list = $("#q-gene-list", form);
+  for (const gene of QUERY_GENES) list.append(el(`<option value="${gene}">`));
+
+  const results = el('<div class="query-results"></div>');
+  pane.append(form, results);
+
+  const run = () => {
+    queryState.cohort = cohorts.value;
+    queryState.view = views.value;
+    queryState.category = categories.value;
+    queryState.gene = ($("#q-gene", form).value || "ESR1").trim().toUpperCase();
+    queryState.gene2 = ($("#q-gene2", form).value || "GREB1").trim().toUpperCase();
+    results.innerHTML = "";
+    results.append(queryResults(queryState));
+  };
+  $("#q-run", form).onclick = run;
+  form.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && event.target.tagName === "INPUT") { event.preventDefault(); run(); }
+  });
+
+  results.append(queryResults(queryState));
+}
+
+let lastQuery = null;
+
+function queryValues(state) {
+  const samples = cohortSamples(state.cohort);
+  const key = state.cohort + "|" + state.view + "|" + state.category + "|" + state.gene + "|" + state.gene2;
+  if (lastQuery && lastQuery.key === key) return lastQuery.data;
+  const primary = samples.map((s, i) => sampleValue(state.cohort, state.gene, i, s.label));
+  const secondary = samples.map((s, i) => sampleValue(state.cohort, state.gene2, i, s.label));
+  const data = { samples, primary, secondary };
+  lastQuery = { key, data };
+  return data;
+}
+
+function queryResults(state) {
+  const { samples, primary, secondary } = queryValues(state);
+  const stats = featureStats(primary);
+  const second = featureStats(secondary);
+  const r = pearson(samples.map((_, i) => [primary[i], secondary[i]]));
+  const cohort = window.COHORT_BY_ID[state.cohort];
+  const wrap = el('<div class="query-output"></div>');
+
+  wrap.append(el(`
+    <article class="panel">
+      <header class="panel-head">
+        <div><h2>${tr("{gene} · {cohort}", { gene: state.gene, cohort: state.cohort })}</h2>
+          <p>${tr("{view} view · {category} · {n} samples · generated values, not a calculation", { view: state.view, category: tr(state.category), n: fmt(stats.n) })}</p></div>
+        <div class="query-actions">
+          <button class="btn ghost small" type="button" data-export="samples">${tr("Export sample values")}</button>
+          <button class="btn ghost small" type="button" data-export="correlation">${tr("Export pairs")}</button>
+        </div>
+      </header>
+      <div class="stat-row">
+        <div><span>${tr("Mean")}</span><b>${stats.mean.toFixed(2)}</b></div>
+        <div><span>${tr("SD")}</span><b>${stats.sd.toFixed(2)}</b></div>
+        <div><span>${tr("Median")}</span><b>${stats.median.toFixed(2)}</b></div>
+        <div><span>${tr("Range")}</span><b>${stats.min.toFixed(2)} – ${stats.max.toFixed(2)}</b></div>
+        <div><span>${tr("Missing")}</span><b>0</b></div>
+      </div>
+    </article>`));
+
+  const chart = el(`
+    <article class="panel">
+      <header class="panel-head"><div><h2>${tr("Distribution")}</h2><p>${tr("All {n} samples, 16 bins.", { n: fmt(stats.n) })}</p></div></header>
+      <div class="chart-box"></div>
+    </article>`);
+  $(".chart-box", chart).append(histogramChart(primary, state.gene));
+  wrap.append(chart);
+
+  const table = el(`
+    <article class="panel">
+      <header class="panel-head"><div><h2>${tr("Per-sample values")}</h2><p>${tr("First 40 of {n} samples, ordered by sample id.", { n: fmt(stats.n) })}</p></div></header>
+      <table class="mini-table sample-table"><thead><tr>
+        <th>${tr("Sample")}</th><th class="num">${tr("Label")}</th><th class="num">${escapeHtml(state.gene)}</th><th class="num">${escapeHtml(state.gene2)}</th>
+      </tr></thead><tbody></tbody></table>
+    </article>`);
+  for (let i = 0; i < Math.min(40, samples.length); i++) {
+    $("tbody", table).append(el(`<tr>
+      <td><code>${samples[i].id}</code></td>
+      <td class="num">${samples[i].label}</td>
+      <td class="num">${primary[i].toFixed(2)}</td>
+      <td class="num">${secondary[i].toFixed(2)}</td></tr>`));
+  }
+  wrap.append(table);
+
+  const corr = el(`
+    <article class="panel">
+      <header class="panel-head"><div><h2>${tr("{a} against {b}", { a: state.gene, b: state.gene2 })}</h2><p>${tr("Pearson r = {r} over {n} samples.", { r: r.toFixed(3), n: fmt(stats.n) })}</p></div></header>
+      <div class="chart-box"></div>
+    </article>`);
+  $(".chart-box", corr).append(scatterChart(primary, secondary, state.gene, state.gene2));
+  wrap.append(corr);
+
+  wrap.querySelectorAll("[data-export]").forEach((button) => {
+    button.onclick = () => {
+      if (button.dataset.export === "samples") {
+        const rows = [["sample", "label", state.gene, state.gene2]];
+        samples.forEach((s, i) => rows.push([s.id, s.label, primary[i].toFixed(4), secondary[i].toFixed(4)]));
+        downloadCsv(`${state.cohort}_${state.gene}_${state.view}.csv`, rows);
+      } else {
+        const rows = [["x", "y"]];
+        samples.forEach((_, i) => rows.push([primary[i].toFixed(4), secondary[i].toFixed(4)]));
+        downloadCsv(`${state.cohort}_${state.gene}_${state.gene2}_pairs.csv`, rows);
+      }
+    };
+  });
+
+  void cohort;
+  void second;
+  return wrap;
+}
+
+function histogramChart(values, gene) {
+  const W = 620;
+  const H = 190;
+  const pad = { l: 34, r: 12, t: 12, b: 26 };
+  const h = histogram(values);
+  const x = (i) => pad.l + (i / h.counts.length) * (W - pad.l - pad.r);
+  const bw = (W - pad.l - pad.r) / h.counts.length;
+  const y = (v) => H - pad.b - (v / h.max) * (H - pad.t - pad.b);
+  let svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(gene)} distribution">`;
+  for (const bar of [0, Math.round(h.max / 2), h.max]) {
+    svg += `<line class="grid" x1="${pad.l}" x2="${W - pad.r}" y1="${y(bar)}" y2="${y(bar)}"/><text x="${pad.l - 6}" y="${y(bar) + 3}" text-anchor="end">${bar}</text>`;
+  }
+  h.counts.forEach((count, i) => {
+    svg += `<rect x="${(x(i) + 1).toFixed(1)}" y="${y(count).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${(H - pad.b - y(count)).toFixed(1)}" fill="#9aa6b2" />`;
+  });
+  for (let i = 0; i <= 4; i++) {
+    const value = h.lo + (h.hi - h.lo) * (i / 4);
+    svg += `<text x="${x((i / 4) * h.counts.length)}" y="${H - 10}" text-anchor="middle">${value.toFixed(1)}</text>`;
+  }
+  svg += "</svg>";
+  const wrap = el("<div></div>");
+  wrap.innerHTML = svg;
+  return wrap;
+}
+
+function scatterChart(xs, ys, geneA, geneB) {
+  const W = 620;
+  const H = 240;
+  const pad = { l: 40, r: 14, t: 12, b: 30 };
+  const xMin = Math.min(...xs), xMax = Math.max(...xs);
+  const yMin = Math.min(...ys), yMax = Math.max(...ys);
+  const x = (v) => pad.l + ((v - xMin) / (xMax - xMin || 1)) * (W - pad.l - pad.r);
+  const y = (v) => H - pad.b - ((v - yMin) / (yMax - yMin || 1)) * (H - pad.t - pad.b);
+  let svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="correlation">`;
+  for (let i = 0; i <= 3; i++) {
+    const v = xMin + ((xMax - xMin) * i) / 3;
+    svg += `<text x="${x(v)}" y="${H - 10}" text-anchor="middle">${v.toFixed(1)}</text>`;
+  }
+  for (let i = 0; i <= 3; i++) {
+    const v = yMin + ((yMax - yMin) * i) / 3;
+    svg += `<line class="grid" x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${pad.l - 6}" y="${y(v) + 3}" text-anchor="end">${v.toFixed(1)}</text>`;
+  }
+  const step = Math.max(1, Math.floor(xs.length / 400));
+  for (let i = 0; i < xs.length; i += step) {
+    svg += `<circle cx="${x(xs[i]).toFixed(1)}" cy="${y(ys[i]).toFixed(1)}" r="2.2" fill="#2f5d8a" fill-opacity="0.45"/>`;
+  }
+  svg += `<text x="${W - pad.r}" y="${pad.t + 8}" text-anchor="end">${escapeHtml(geneA)} → · ${escapeHtml(geneB)} ↑</text>`;
+  svg += "</svg>";
+  const wrap = el("<div></div>");
+  wrap.innerHTML = svg;
+  return wrap;
+}
+
+/* ---------- Download cart ---------- */
+
+let fileCache = null;
+const cart = new Set();
+const downloadFilter = { cohort: "all", view: "all", category: "all", search: "" };
+let listLimit = 60;
+
+function featureCount(value) {
+  if (!value) return null;
+  const match = String(value).match(/[\d,]+/);
+  return match ? parseInt(match[0].replace(/,/g, ""), 10) : null;
+}
+
+function publishedFiles() {
+  if (fileCache) return fileCache;
+  const files = [];
+  for (const cohort of window.COHORTS) {
+    const categories = cohort.omics.split(" ");
+    for (const view of window.VIEWS) {
+      if (view === "Normal" && !cohort.normal) continue;
+      const list = view === "Normal" ? ["Gene"] : categories;
+      for (const category of list) {
+        const features = featureCount(view === "Normal" ? window.FEATURES.Normal.Gene : window.FEATURES[view][category]);
+        if (!features) continue;
+        files.push({
+          id: cohort.id + "|" + view + "|" + category,
+          cohort: cohort.id,
+          view,
+          category,
+          features,
+          samples: cohort.samples,
+          bytes: Math.round(features * cohort.samples * 4.2),
+        });
+      }
+    }
+  }
+  fileCache = files;
+  return files;
+}
+
+function formatBytes(bytes) {
+  if (bytes >= 1e9) return (bytes / 1e9).toFixed(2) + " GB";
+  if (bytes >= 1e6) return (bytes / 1e6).toFixed(1) + " MB";
+  return (bytes / 1e3).toFixed(0) + " KB";
+}
+
+function visibleFiles() {
+  const q = downloadFilter.search.trim().toLowerCase();
+  return publishedFiles().filter((file) =>
+    (downloadFilter.cohort === "all" || file.cohort === downloadFilter.cohort) &&
+    (downloadFilter.view === "all" || file.view === downloadFilter.view) &&
+    (downloadFilter.category === "all" || file.category === downloadFilter.category) &&
+    (!q || file.id.toLowerCase().includes(q)));
+}
+
+function renderDownloadsWorkflow(pane) {
+  pane.append(el(`<p class="note" style="margin-top:0">${tr("Filter the published matrices, add them to the list, then start the batch. In the product each row is one CSV served by /api/data/download.")}</p>`));
+
+  const controls = el(`
+    <article class="panel">
+      <header class="panel-head"><div><h2>${tr("File selection")}</h2><p>${tr("One row per cohort, view and category. Sizes are estimated from the published feature counts.")}</p></div></header>
+      <div class="filter-row">
+        <label>${tr("Cohort")}<select id="d-cohort"></select></label>
+        <label>${tr("View")}<select id="d-view"></select></label>
+        <label>${tr("Category")}<select id="d-category"></select></label>
+        <label class="wide">${tr("Search")}<input id="d-search" placeholder="${tr("BRCA or Methyl")}" value="${downloadFilter.search}" /></label>
+        <button class="btn ghost small" type="button" id="d-select">${tr("Select visible")}</button>
+        <button class="btn ghost small" type="button" id="d-clear">${tr("Clear")}</button>
+      </div>
+    </article>`);
+
+  const cohortSelect = $("select#d-cohort", controls);
+  cohortSelect.append(el(`<option value="all">${tr("All cohorts")}</option>`));
+  for (const c of window.COHORTS) cohortSelect.append(el(`<option value="${c.id}">${c.id}</option>`));
+  cohortSelect.value = downloadFilter.cohort;
+
+  const viewSelect = $("select#d-view", controls);
+  viewSelect.append(el(`<option value="all">${tr("All views")}</option>`));
+  for (const v of window.VIEWS) viewSelect.append(el(`<option value="${v}">${v}</option>`));
+  viewSelect.value = downloadFilter.view;
+
+  const categorySelect = $("select#d-category", controls);
+  categorySelect.append(el(`<option value="all">${tr("All categories")}</option>`));
+  for (const o of window.OMICS) categorySelect.append(el(`<option value="${o.id}">${tr(o.label)}</option>`));
+  categorySelect.value = downloadFilter.category;
+
+  const cartPanel = el('<article class="panel cart-panel"></article>');
+  const listPanel = el('<article class="panel file-panel"></article>');
+
+  const refreshCart = () => {
+    const chosen = publishedFiles().filter((file) => cart.has(file.id));
+    const bytes = chosen.reduce((sum, file) => sum + file.bytes, 0);
+    cartPanel.innerHTML = `
+      <header class="panel-head">
+        <div><h2>${tr("Download list")}</h2><p>${tr("{n} files · {size}", { n: chosen.length, size: formatBytes(bytes) })}</p></div>
+        <button class="btn solid small" type="button" id="d-start"${chosen.length ? "" : " disabled"}>${tr("Start batch")}</button>
+      </header>
+      <div class="cart-body"></div>`;
+    const body = $(".cart-body", cartPanel);
+    if (!chosen.length) {
+      body.append(el(`<p class="empty">${tr("Nothing selected yet. Tick rows below, or use Select visible.")}</p>`));
+    } else {
+      chosen.slice(0, 12).forEach((file) => body.append(el(`<div class="cart-row"><code>${file.id}</code><span>${formatBytes(file.bytes)}</span></div>`)));
+      if (chosen.length > 12) body.append(el(`<p class="empty">${tr("{n} more", { n: chosen.length - 12 })}</p>`));
+    }
+    const start = $("#d-start", cartPanel);
+    if (start) start.onclick = () => startBatch(chosen, body, start);
+  };
+
+  const refreshList = () => {
+    const files = visibleFiles();
+    listPanel.innerHTML = `
+      <header class="panel-head"><div><h2>${tr("Published matrices")}</h2><p>${tr("{n} files match. Showing {shown}.", { n: files.length, shown: Math.min(listLimit, files.length) })}</p></div></header>
+      <table class="mini-table file-table"><thead><tr>
+        <th class="tick"></th><th>${tr("File")}</th><th>${tr("Cohort")}</th><th>${tr("View")}</th><th>${tr("Category")}</th>
+        <th class="num">${tr("Features")}</th><th class="num">${tr("Samples")}</th><th class="num">${tr("Size")}</th>
+      </tr></thead><tbody></tbody></table>`;
+    const body = $("tbody", listPanel);
+    files.slice(0, listLimit).forEach((file) => {
+      const row = el(`<tr class="${cart.has(file.id) ? "picked" : ""}">
+        <td class="tick"><input type="checkbox" ${cart.has(file.id) ? "checked" : ""} aria-label="${file.id}" /></td>
+        <td><code>${file.cohort}_${file.category}_${file.view}.csv</code></td>
+        <td>${file.cohort}</td><td>${file.view}</td><td class="muted">${tr(file.category)}</td>
+        <td class="num">${fmt(file.features)}</td><td class="num">${fmt(file.samples)}</td><td class="num">${formatBytes(file.bytes)}</td></tr>`);
+      const toggle = () => {
+        if (cart.has(file.id)) cart.delete(file.id); else cart.add(file.id);
+        refreshList();
+        refreshCart();
+      };
+      $("input", row).onchange = toggle;
+      row.onclick = (event) => {
+        if (event.target.tagName === "INPUT") return;
+        toggle();
+      };
+      body.append(row);
+    });
+    if (files.length > listLimit) {
+      const more = el(`<button class="btn ghost small" type="button">${tr("Load {n} more", { n: Math.min(60, files.length - listLimit) })}</button>`);
+      more.onclick = () => { listLimit += 60; refreshList(); };
+      const holder = el('<div class="load-more"></div>');
+      holder.append(more);
+      listPanel.append(holder);
+    }
+  };
+
+  const apply = () => {
+    downloadFilter.cohort = cohortSelect.value;
+    downloadFilter.view = viewSelect.value;
+    downloadFilter.category = categorySelect.value;
+    downloadFilter.search = $("#d-search", controls).value;
+    listLimit = 60;
+    refreshList();
+  };
+  cohortSelect.onchange = apply;
+  viewSelect.onchange = apply;
+  categorySelect.onchange = apply;
+  $("#d-search", controls).oninput = apply;
+  $("#d-select", controls).onclick = () => {
+    visibleFiles().forEach((file) => cart.add(file.id));
+    refreshList();
+    refreshCart();
+  };
+  $("#d-clear", controls).onclick = () => {
+    cart.clear();
+    refreshList();
+    refreshCart();
+  };
+
+  pane.append(controls, cartPanel, listPanel);
+  refreshCart();
+  refreshList();
+
+  const coverage = el('<div class="coverage-block"></div>');
+  pane.append(coverage);
+  renderDownloads(coverage);
+}
+
+function startBatch(files, body, button) {
+  if (!files.length) return;
+  button.disabled = true;
+  body.innerHTML = "";
+  const rows = files.slice(0, 8).map((file) => {
+    const row = el(`<div class="cart-row"><code>${file.id}</code><span>${tr("queued")}</span></div>`);
+    body.append(row);
+    return row;
+  });
+  if (files.length > 8) body.append(el(`<p class="empty">${tr("{n} more", { n: files.length - 8 })}</p>`));
+  let done = 0;
+  const timer = setInterval(() => {
+    const row = rows[done];
+    if (row) $("span", row).textContent = tr("ready");
+    done += 1;
+    if (done >= rows.length) {
+      clearInterval(timer);
+      const manifest = [["file", "cohort", "view", "category", "features", "samples", "bytes"]];
+      files.forEach((file) => manifest.push([`${file.cohort}_${file.category}_${file.view}.csv`, file.cohort, file.view, file.category, file.features, file.samples, file.bytes]));
+      downloadCsv("download-manifest.csv", manifest);
+      body.append(el(`<p class="empty">${tr("Prepared {n} files. The manifest CSV lists what the batch would fetch.", { n: files.length })}</p>`));
+      button.disabled = false;
+    }
+  }, 180);
+}
+
+/* ---------- Parameterised runs ---------- */
+
+const GENE_TOOLS = new Set(["heatmap", "heatmap_2", "expression_boxplot", "expression_dotplot", "volcano", "gene_survival", "cox", "pan_cancer_gene", "go", "go_2", "gsea", "pathway", "kegg"]);
+const CLUSTER_TOOLS = new Set(["consensus_clustering", "cluster_tracking"]);
+
+function openRunForm(spec) {
+  const id = "run-" + (spec.kind === "analysis" ? spec.tool : spec.task ? spec.task.id : "benchmark");
+  openArtifact(id, spec.kind === "analysis" ? tr("Run {tool}", { tool: spec.tool }) : tr("Run {task}", { task: spec.task ? spec.task.name : "" }), (pane) => {
+    if (spec.kind === "analysis") renderAnalysisForm(pane, spec.tool);
+    else renderBenchmarkForm(pane, spec.task);
+  });
+}
+
+function renderAnalysisForm(pane, toolId) {
+  const tool = window.ANALYSIS.flatMap(([, tools]) => tools).find((name) => name === toolId) || toolId;
+  const cohort = state.tokens.find((t) => t.kind === "cohort")?.label || state.selected;
+
+  pane.append(el(`<div class="callout">${tr("The live portal submits these parameters to the analysis engine. This prototype records the run and produces the same artifact set from demo values.")}</div>`));
+
+  const panel = el(`
+    <article class="panel">
+      <header class="panel-head"><div><h2>${tr(tool)}</h2><p>${tr("Parameters")}</p></div></header>
+      <div class="param-grid">
+        <label>${tr("Cohort")}<select id="a-cohort"></select></label>
+        <label>${tr("View")}<select id="a-view"></select></label>
+        <label>${tr("Category")}<select id="a-category"></select></label>
+        ${GENE_TOOLS.has(toolId) ? `<label class="wide">${tr("Genes")}<input id="a-genes" value="ESR1, GREB1" /></label>` : ""}
+        ${toolId === "volcano" || toolId === "kegg" ? `<label>${tr("Contrast")}<select id="a-contrast"><option>1 vs 0</option><option>2 vs 0</option><option>3 vs 0</option><option>4 vs 0</option></select></label>` : ""}
+        ${GENE_TOOLS.has(toolId) ? `<label>${tr("Adjusted p")}<input id="a-p" value="0.05" /></label>` : ""}
+        ${CLUSTER_TOOLS.has(toolId) ? `<label>${tr("Clusters")}<input id="a-k" value="3" /></label>` : ""}
+      </div>
+      <div class="param-actions">
+        <button class="btn solid small" type="button" id="a-run">${tr("Submit run")}</button>
+        <span class="muted small-note">${tr("A job appears in Runs with its log and artifacts.")}</span>
+      </div>
+    </article>`);
+
+  const cohortSelect = $("select#a-cohort", panel);
+  for (const c of window.COHORTS) cohortSelect.append(el(`<option value="${c.id}">${c.id}</option>`));
+  cohortSelect.value = window.COHORT_BY_ID[cohort] ? cohort : "BRCA";
+
+  const viewSelect = $("select#a-view", panel);
+  for (const v of window.VIEWS) viewSelect.append(el(`<option value="${v}">${v}</option>`));
+
+  const categorySelect = $("select#a-category", panel);
+  for (const o of window.OMICS) categorySelect.append(el(`<option value="${o.id}">${tr(o.label)}</option>`));
+  categorySelect.value = "Gene";
+
+  pane.append(panel);
+
+  $("#a-run", panel).onclick = () => {
+    const params = {
+      view: viewSelect.value,
+      category: categorySelect.value,
+      genes: $("#a-genes", panel) ? $("#a-genes", panel).value : "",
+      contrast: $("#a-contrast", panel) ? $("#a-contrast", panel).value : "",
+      p: $("#a-p", panel) ? $("#a-p", panel).value : "",
+      k: $("#a-k", panel) ? $("#a-k", panel).value : "",
+    };
+    const job = createDemoJob({
+      kind: "analysis",
+      cohort: cohortSelect.value,
+      name: tool,
+      params,
+      metric: toolId === "volcano" ? "2,643 significant features" : "",
+    });
+    openJobTab(job);
+  };
+}
+
+function renderBenchmarkForm(pane, task) {
+  pane.append(el(`<div class="callout">${tr("The live portal submits this to the benchmark runner. The prototype records the job, its log and its artifacts.")}</div>`));
+
+  const panel = el(`
+    <article class="panel">
+      <header class="panel-head"><div><h2>${tr(task.name)}</h2><p>${task.cohortLabel} · ${task.metric}</p></div></header>
+      <div class="param-grid">
+        <label>${tr("Cohort")}<select id="b-cohort"></select></label>
+        <label>${tr("View")}<select id="b-view"></select></label>
+        <label>${tr("Category")}<select id="b-category"></select></label>
+        <label>${tr("Method")}<select id="b-method"></select></label>
+        <label>${tr("Epochs")}<input id="b-epochs" value="50" /></label>
+        <label>${tr("Seed")}<input id="b-seed" value="2026" /></label>
+      </div>
+      <div class="param-actions">
+        <button class="btn solid small" type="button" id="b-run">${tr("Submit run")}</button>
+        <span class="muted small-note">${tr("A job appears in Runs with its log and artifacts.")}</span>
+      </div>
+    </article>`);
+
+  const cohortSelect = $("select#b-cohort", panel);
+  for (const c of window.COHORTS) cohortSelect.append(el(`<option value="${c.id}">${c.id}</option>`));
+  cohortSelect.value = task.cohort && window.COHORT_BY_ID[task.cohort] ? task.cohort : "BRCA";
+
+  const viewSelect = $("select#b-view", panel);
+  for (const v of window.VIEWS) viewSelect.append(el(`<option value="${v}">${v}</option>`));
+  viewSelect.value = "Top";
+
+  const categorySelect = $("select#b-category", panel);
+  for (const o of window.OMICS) categorySelect.append(el(`<option value="${o.id}">${tr(o.label)}</option>`));
+  categorySelect.value = "Gene";
+
+  const methodSelect = $("select#b-method", panel);
+  task.official.forEach(([name]) => methodSelect.append(el(`<option value="${name}">${name}</option>`)));
+  (task.external || []).forEach(([name]) => methodSelect.append(el(`<option value="${name}">${name}</option>`)));
+
+  pane.append(panel);
+
+  $("#b-run", panel).onclick = () => {
+    const method = methodSelect.value;
+    const published = (task.official.find((x) => x[0] === method) || (task.external || []).find((x) => x[0] === method) || [null, null])[1];
+    const job = createDemoJob({
+      kind: task.track,
+      cohort: cohortSelect.value,
+      name: method + " · " + task.name,
+      metric: task.metric,
+      published,
+      params: {
+        view: viewSelect.value,
+        category: categorySelect.value,
+        epochs: $("#b-epochs", panel).value,
+        seed: $("#b-seed", panel).value,
+        task: task.name,
+      },
+    });
+    openJobTab(job);
+  };
+}
+
+/* ---------- Demo jobs, logs and artifacts ---------- */
+
+let demoJobSeq = 0;
+const demoJobs = new Map();
+
+function createDemoJob(spec) {
+  demoJobSeq += 1;
+  const id = "dm" + (0x1000 + demoJobSeq).toString(16);
+  const started = new Date();
+  const job = Object.assign({
+    id,
+    started,
+    status: "running",
+    progress: 0,
+    log: [],
+  }, spec);
+  demoJobs.set(id, job);
+  window.RUNS.unshift({
+    id,
+    time: "just now",
+    kind: job.kind,
+    cohort: job.cohort,
+    method: job.name,
+    status: "running",
+    result: "—",
+    demo: true,
+  });
+  window.RUN_TOTALS.total += 1;
+  const badge = document.querySelector('[data-view="runs"] em');
+  if (badge) badge.textContent = window.RUN_TOTALS.total;
+
+  const stamp = (offset) => {
+    const d = new Date(started.getTime() + offset);
+    return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
+  };
+  job.log.push(`[${stamp(0)}] resolve ${job.cohort} · ${job.params.view || "Top"} · ${job.params.category || "Gene"}`);
+  job.log.push(`[${stamp(0)}] readiness ok: matrices indexed, runtime present`);
+  job.log.push(`[${stamp(0)}] submit ${job.name}`);
+
+  setTimeout(() => {
+    job.log.push(`[${stamp(1200)}] loading matrix ${job.cohort}_${job.params.category || "Gene"}_${job.params.view || "Top"}.csv`);
+    job.progress = 0.35;
+    syncRunRow(job);
+  }, 1200);
+  setTimeout(() => {
+    job.log.push(`[${stamp(2400)}] running ${job.name} ${job.params.epochs ? "epochs=" + job.params.epochs + " " : ""}seed=${job.params.seed || "2026"}`);
+    job.progress = 0.7;
+    syncRunRow(job);
+  }, 2400);
+  setTimeout(() => {
+    job.status = "completed";
+    job.progress = 1;
+    job.log.push(`[${stamp(3600)}] metrics written: metrics.csv predictions.csv`);
+    job.log.push(`[${stamp(3600)}] completed in 3.6s`);
+    syncRunRow(job, job.metric ? job.metric : "completed");
+    if (state.active && state.active.startsWith("job-")) showTab(state.active);
+  }, 3600);
+  return job;
+}
+
+function syncRunRow(job, result) {
+  const row = window.RUNS.find((item) => item.id === job.id);
+  if (!row) return;
+  row.status = job.status;
+  row.result = result || (job.status === "running" ? Math.round(job.progress * 100) + "%" : "—");
+  if (["runs", "overview"].includes(state.active)) showTab(state.active);
+  if (state.active === "job-" + job.id) showTab(state.active);
+}
+
+function openJobTab(job) {
+  openArtifact("job-" + job.id, tr("Job {id}", { id: job.id }), (pane) => renderJob(pane, job));
+}
+
+function renderJob(pane, job) {
+  const params = Object.entries(job.params || {})
+    .filter(([, value]) => value !== "" && value != null)
+    .map(([key, value]) => `<tr><td>${tr(key)}</td><td><code>${escapeHtml(String(value))}</code></td></tr>`)
+    .join("");
+
+  pane.append(el(`
+    <article class="panel">
+      <header class="panel-head">
+        <div><h2>${escapeHtml(job.name)}</h2><p>${job.id} · ${job.cohort} · ${tr(job.kind)}</p></div>
+        <span class="status ${job.status}"><i class="dot ${job.status === "completed" ? "ok" : job.status === "failed" ? "fail" : "run"}"></i>${tr(job.status)}</span>
+      </header>
+      <table class="mini-table param-table"><tbody>${params}</tbody></table>
+    </article>`));
+
+  const logPanel = el(`
+    <article class="panel">
+      <header class="panel-head"><div><h2>${tr("Log")}</h2><p>${tr("Tail of {id}.log", { id: job.id })}</p></div></header>
+      <pre class="log-box"></pre>
+    </article>`);
+  $(".log-box", logPanel).textContent = job.log.join("\n") || "…";
+  pane.append(logPanel);
+
+  const artifacts = el(`
+    <article class="panel">
+      <header class="panel-head"><div><h2>${tr("Artifacts")}</h2><p>${tr("Written by the run. Each button produces the file in this browser.")}</p></div></header>
+      <div class="artifact-list"></div>
+    </article>`);
+  const list = $(".artifact-list", artifacts);
+  const addArtifact = (name, produce) => {
+    const button = el(`<button class="btn ghost small" type="button">${name}</button>`);
+    button.onclick = produce;
+    list.append(button);
+  };
+  addArtifact("metrics.csv", () => {
+    const rows = [["job", "cohort", "method", "metric", "value"]];
+    rows.push([job.id, job.cohort, job.name, job.metric || "status", job.status === "completed" ? "ok" : job.status]);
+    if (job.published != null) rows.push([job.id, job.cohort, job.name, "published", job.published]);
+    downloadCsv(`${job.id}_metrics.csv`, rows);
+  });
+  addArtifact("analysis_summary.json", () => {
+    downloadText(`${job.id}_summary.json`, JSON.stringify({
+      job: job.id,
+      cohort: job.cohort,
+      method: job.name,
+      status: job.status,
+      params: job.params,
+      metric: job.metric || null,
+      published: job.published ?? null,
+      note: "demo values",
+    }, null, 2));
+  });
+  addArtifact("predictions.csv", () => {
+    const rows = [["sample", "label", "predicted"]];
+    cohortSamples(job.cohort).slice(0, 120).forEach((sample, i) => {
+      rows.push([sample.id, sample.label, (sample.label + (i % 7 === 0 ? 1 : 0)) % 5]);
+    });
+    downloadCsv(`${job.id}_predictions.csv`, rows);
+  });
+  pane.append(artifacts);
+
+  if (job.status !== "completed") {
+    const note = el(`<p class="note">${tr("This job is still running; the log and artifacts update as it progresses.")}</p>`);
+    pane.append(note);
+  }
+}
+
+function downloadText(name, text) {
+  const blob = new Blob([text], { type: "application/json" });
+  const link = document.createElement("a");
+  const url = URL.createObjectURL(blob);
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
