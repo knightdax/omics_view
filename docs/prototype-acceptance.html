@@ -291,7 +291,7 @@
     <ul class="facts">
       <li>正式站点 <b>http://43.166.2.29/</b></li>
       <li>原型 <b>http://43.166.2.29/prototype/</b></li>
-      <li>全部 16 项约 <b>20 分钟</b></li>
+      <li>全部 16 项约 <b>25 分钟</b></li>
       <li>只走演示动线 <b>10 分钟</b></li>
     </ul>
   </header>
@@ -362,10 +362,10 @@
           </tr>
           <tr>
             <td class="n">3</td>
-            <td class="what">查某个基因的差异表达 / 找标志基因</td>
+            <td class="what">查某个基因在所有样本里的值，看分布和相关性，导出</td>
             <td class="where"><code>/studies/{id}/explore</code></td>
-            <td class="how"><code>BRCA 里哪些基因区分标签 1 和 0？</code></td>
-            <td class="expect">四个步骤依次完成（解析分组 → 就绪检查 → 运行 → 汇总），出现火山图与最强基因表（12 行，含 ESR1、GREB1）</td>
+            <td class="how">左侧「查询」→ 选 BRCA / Top / 基因表达 / <code>ESR1</code> → 点「查询」；第二个特征填 <code>GREB1</code></td>
+            <td class="expect">均值、标准差、中位数、范围四个统计；16 区间分布图；前 40 个样本的逐样本取值表；ESR1 与 GREB1 的散点与 Pearson r；两个导出按钮各下载一个 CSV</td>
           </tr>
           <tr>
             <td class="n">4</td>
@@ -420,8 +420,8 @@
             <td class="n">11</td>
             <td class="what">15 个下游分析工具</td>
             <td class="where"><code>/analysis</code></td>
-            <td class="how">左侧「分析」→ 按四组排列的 15 个按钮，点任意一个</td>
-            <td class="expect">自动发起一次对话并运行该工具；火山图、GO 富集、聚类结果会渲染成图表</td>
+            <td class="how">左侧「分析」→ 点任意工具 → 在参数面板里选队列、视图、类别、基因、对比组与 P 值 → 「提交运行」</td>
+            <td class="expect">参数面板按工具显示对应字段；提交后打开任务页，含参数表、滚动日志与可下载产物（metrics.csv、analysis_summary.json、predictions.csv）</td>
           </tr>
           <tr>
             <td class="n">12</td>
@@ -434,8 +434,8 @@
             <td class="n">13</td>
             <td class="what">查看下载清单与文件大小</td>
             <td class="where"><code>/download</code></td>
-            <td class="how">左侧「下载」</td>
-            <td class="expect">六类特征在四个视图下的维度表；每个队列的视图可用性；视图从属关系；甲基化探针空间；各类别零值与缺失结构</td>
+            <td class="how">左侧「下载」→ 按队列 / 视图 / 类别筛选或搜索 → 勾选行加入清单 → 「开始批量下载」</td>
+            <td class="expect">615 个文件可按条件过滤；清单显示文件数与总大小；批量下载结束后浏览器下载一个 manifest CSV，列出这批要抓取的文件</td>
           </tr>
           <tr>
             <td class="n">14</td>
@@ -449,7 +449,7 @@
             <td class="what">查看运行记录、排查失败</td>
             <td class="where"><code>/runs</code></td>
             <td class="how">左侧「运行」；或输入 <code>还有失败的运行吗？</code></td>
-            <td class="expect">任务表（状态、指标）；诊断对话给出失败原因，并提供「归档已被取代的失败」</td>
+            <td class="expect">任务表（状态、指标）；点任意由本会话提交的任务行，打开它的参数、日志与产物；问句可触发失败诊断</td>
           </tr>
           <tr>
             <td class="n">16</td>
@@ -470,10 +470,12 @@
       <li><span class="do">打开原型首页，右侧已经是总览</span><span class="see">33 个队列、10,651 名肿瘤患者、296 个矩阵、54 个基准结果集</span></li>
       <li><span class="do">在「矩阵覆盖」里点 <strong>BRCA</strong> 那一行</span><span class="see">右侧切换到 BRCA 卡片，底部出现溯源链：患者 → 样本 → 管 → 分装 → source_id → GDC 文件 UUID</span></li>
       <li><span class="do">输入 <code>BRCA 里哪些基因区分标签 1 和 0？</code></span><span class="see">四个步骤依次变绿，火山图与最强基因表出现</span></li>
+      <li><span class="do">点左侧「查询」，选 BRCA / Top / 基因表达 / <code>ESR1</code>，点「查询」</span><span class="see">统计、分布、逐样本表、与 GREB1 的相关性；点「导出样本值」得到一个 CSV</span></li>
       <li><span class="do">点产物卡上的「在工作区打开」</span><span class="see">右侧新增火山图页签，图下方有四个产物文件</span></li>
       <li><span class="do">输入 <code>跑表型轨道，按 Macro-F1 排名</code></span><span class="see">计划 → 任务卡网格 → 排名表；本地列与已发布列并排</span></li>
       <li><span class="do">点任意任务卡</span><span class="see">排名条、官方/外部/本地三列、差值；右下角「运行这个任务」</span></li>
       <li><span class="do">输入 <code>BRCA PFI 用三年 C-index 评分</code></span><span class="see">弹出确认门；点确认后出现后台任务进度条</span></li>
+      <li><span class="do">点左侧「下载」，筛选 BRCA + Top，全选当前结果，点「开始批量下载」</span><span class="see">清单显示文件数与总大小；结束后下载 manifest CSV</span></li>
       <li><span class="do">点右上角「中文」</span><span class="see">整页切换为中文，对话里已生成的内容不改写</span></li>
       <li><span class="do">点左侧「新会话」</span><span class="see">回到首页；输入框仍然可用（验证状态正确复位，不会卡死）</span></li>
     </ol>
@@ -502,8 +504,8 @@
       <li><span class="tag out">不连后端</span><span>原型的「运行」是脚本化演示，不提交真实任务，不产生真实计算结果。</span></li>
       <li><span class="tag out">分值为演示值</span><span>基准分数按已发表结果的量级构造，页面顶部已注明「not the official export」。不要用它们做科学结论。</span></li>
       <li><span class="tag out">占位内容</span><span>GO 富集表是全站唯一的占位数据，页面上标注为 stand-in。</span></li>
-      <li><span class="tag out">查询是场景化</span><span>差异表达演示固定在 BRCA 的 1 vs 0 对比，不支持任意基因、任意队列的实时查询。</span></li>
-      <li><span class="tag out">不能真的下载</span><span>下载页展示维度与可用性，不提供文件下载。</span></li>
+      <li><span class="tag out">查询值是生成的</span><span>「查询」按固定随机种子生成逐样本数值，用于验证流程；不是真实的表达测量值。差异表达演示仍固定在 BRCA 的 1 vs 0 对比。</span></li>
+      <li><span class="tag out">批量下载只给清单</span><span>「开始批量下载」产出 manifest CSV（文件、大小、来源），不下载真实矩阵文件。</span></li>
       <li><span class="tag note">指标换了口径</span><span>原型采用新论文的指标（Macro-F1、ARI、Uno C-index、RMSE），不再显示 v1 的 PREC / NMI / ARI 与三档缺失率。需要 v1 榜单请继续用正式站点。</span></li>
       <li><span class="tag note">队列改过名</span><span>GS-BRCA → BRCA、GS-COAD → COAD、GS-GBM → GBM、GS-LGG → LGG、GS-OV → OV；Imp-* 系列并入「重建」轨道。</span></li>
     </ul>
