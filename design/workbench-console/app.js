@@ -335,7 +335,7 @@ input.addEventListener("input", () => {
 });
 
 input.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !event.shiftKey) {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
     event.preventDefault();
     $("#composer").requestSubmit();
   }
@@ -366,7 +366,8 @@ function fillPrompt(english) {
 }
 
 $("#hints").addEventListener("click", (event) => {
-  if (event.target.tagName !== "CODE") return;
+  if (event.target.tagName !== "BUTTON") return;
+  $(".command-menu").open = false;
   input.value = event.target.textContent + " ";
   input.focus();
   updateSlash();
@@ -389,8 +390,12 @@ document.addEventListener("keydown", (event) => {
 
 /* ---------- Thread ---------- */
 
+let followingLatest = true;
+log.addEventListener("scroll", () => {
+  followingLatest = log.scrollHeight - log.clientHeight - log.scrollTop < 36;
+});
 function scrollDown() {
-  log.scrollTop = log.scrollHeight;
+  if (followingLatest) log.scrollTop = log.scrollHeight;
 }
 
 function renderHome() { atlasHome(); }
@@ -476,6 +481,7 @@ function route(text) {
 
 
 async function send(text) {
+  followingLatest = true;
   showAgent(true);
   if (atlasControl(text)) return;
   if (state.busy) return;

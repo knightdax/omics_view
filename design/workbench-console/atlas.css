@@ -76,18 +76,26 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 
 .agent-head .close-agent {color:white}
 .agent-head .tour-btn {border-color:#a4bbc5}
-.thread .composer {border-color:#89acba;box-shadow:inset 3px 0 #317a8b}
+.thread .composer {flex:none;margin:4px 12px max(12px,env(safe-area-inset-bottom));padding:4px 6px;background:white;border:1px solid #a8bbc5;border-radius:12px;box-shadow:0 2px 8px #2037470c}
+.thread .composer-foot {align-items:center;gap:6px;padding:3px 6px 5px}
+.composer-foot #send {margin-left:auto;border-radius:14px;padding-inline:12px}
+.command-menu {position:relative}
+.command-menu summary {display:grid;place-items:center;width:26px;height:26px;border:1px solid var(--line);border-radius:50%;color:var(--ink-2);cursor:pointer;font:15px var(--mono);list-style:none}
+.command-menu summary::-webkit-details-marker {display:none}
+.command-menu .hints {position:absolute;bottom:calc(100% + 6px);left:0;z-index:7;display:grid;grid-template-columns:1fr 1fr;gap:2px;padding:5px;background:white;border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 16px #2037471c}
+.command-menu:not([open]) .hints {display:none}
+.hints button {text-align:left;background:transparent;border:0;padding:6px 9px;color:var(--ink);font:12px var(--mono)}
+.hints button:hover {background:var(--sunk)}
 .thread .composer:focus-within {border-color:#33768a}
-.thread .slash,.thread .context-menu {top:calc(100% + 4px);bottom:auto;max-height:34dvh;overflow-y:auto}
-.thread .log {border-top:1px solid var(--line-2)}
+.thread .slash,.thread .context-menu {top:auto;bottom:calc(100% + 4px);max-height:30dvh;overflow-y:auto}
+.thread .log {min-height:0;flex:1;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:auto}
 @media(max-width:900px) and (min-height:620px) {
-  body:not(.agent-hidden) .app {grid-template-rows:54px 40px clamp(305px,44dvh,410px) minmax(0,1fr)}
-  body:not(.agent-hidden) .workspace {grid-row:4}
-  body:not(.agent-hidden) .thread {position:relative;inset:auto;grid-column:1;grid-row:3;width:100%;border:0;border-bottom:2px solid #789ba9;box-shadow:none}
+  body:not(.agent-hidden) .app {grid-template-rows:54px 40px minmax(0,1fr) clamp(310px,49dvh,480px)}
+  body:not(.agent-hidden) .workspace {grid-row:3}
+  body:not(.agent-hidden) .thread {position:relative;inset:auto;grid-column:1;grid-row:4;width:100%;border:0;border-top:2px solid #789ba9;box-shadow:none}
   .agent-head {padding:7px 12px}
   .session-line {padding:3px 12px}
-  .mode-strip {padding:3px 12px}
-  .thread .composer {margin-bottom:4px;padding:3px 6px}
+  .thread .composer {margin-bottom:max(6px,env(safe-area-inset-bottom));padding:3px 6px}
   .thread .log {padding:8px 12px}
 }
 @media(max-width:570px) {

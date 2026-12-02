@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <meta name="theme-color" content="#233e58">
   <title>MLOmics Atlas · Research Workspace</title>
   <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="atlas.css">
@@ -35,19 +35,23 @@
         <button class="session" data-session="esca"><i class="dot ok"></i><span data-i18n="ESCA clustering">ESCA clustering</span></button>
         <button class="session" data-session="pfi"><i class="dot fail"></i><span data-i18n="BRCA PFI · survival">BRCA PFI · survival</span></button>
       </div></details><span id="thread-title"></span></div>
-<div class="mode-strip"><div class="autonomy" id="autonomy" data-i18n-title="How much Helix may do without asking" title="How much Helix may do without asking">
+<div class="log" id="log" role="log"></div>
+<form class="composer" id="composer" autocomplete="off">
+  <div class="slash" id="slash" hidden></div>
+  <div class="tokens" id="tokens"></div>
+  <textarea id="input" rows="2" data-i18n-placeholder="Ask Helix…" placeholder="Ask Helix…"></textarea>
+  <div class="composer-foot">
+    <details class="command-menu">
+      <summary aria-label="Commands" data-i18n-title="Command guide">/</summary>
+      <div class="hints" id="hints"><button type="button">/query</button><button type="button">/run</button><button type="button">/download</button><button type="button">/analyze</button><button type="button">/compare</button><button type="button">/ingest</button></div>
+    </details>
+    <div class="autonomy" id="autonomy" data-i18n-title="How much Helix may do without asking" title="How much Helix may do without asking">
             <button data-mode="ask" data-i18n="Ask first">Ask first</button>
             <button data-mode="auto" class="active" data-i18n="Run plan">Run plan</button>
-          </div></div><form class="composer" id="composer" autocomplete="off">
-        <div class="slash" id="slash" hidden></div>
-        <div class="tokens" id="tokens"></div>
-        <textarea id="input" rows="2" data-i18n-placeholder="Ask Helix…" placeholder="Ask Helix…"></textarea>
-        <div class="composer-foot">
-          <div class="hints" id="hints"><code>/query</code><code>/run</code><code>/download</code><code>/analyze</code><code>/compare</code><code>/ingest</code></div>
-          <button class="btn solid small" type="submit" id="send"><span data-i18n="Send">Send</span> <kbd>↵</kbd></button>
-        </div>
-      </form>
-<div class="log" id="log" role="log"></div>
+          </div>
+    <button class="btn solid small" type="submit" id="send"><span data-i18n="Send">Send</span> ↑</button>
+  </div>
+</form>
 </aside>
 </div>
 <script src="data.js"></script><script src="volcano.js"></script><script src="i18n.js"></script><script src="atlas.js"></script><script src="app.js"></script><script src="workflows.js"></script>
