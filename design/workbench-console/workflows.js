@@ -160,8 +160,8 @@ function renderQuery(pane) {
     queryState.cohort = cohorts.value;
     queryState.view = views.value;
     queryState.category = categories.value;
-    queryState.gene = ($("#q-gene", form).value || "ESR1").trim().toUpperCase();
-    queryState.gene2 = ($("#q-gene2", form).value || "GREB1").trim().toUpperCase();
+    queryState.gene = ($("#q-gene", form).value.trim().toUpperCase().match(/^[A-Z0-9_.-]{1,40}$/) || ["ESR1"])[0];
+    queryState.gene2 = ($("#q-gene2", form).value.trim().toUpperCase().match(/^[A-Z0-9_.-]{1,40}$/) || ["GREB1"])[0];
     results.innerHTML = "";
     results.append(queryResults(queryState));
   };
@@ -382,7 +382,7 @@ function renderDownloadsWorkflow(pane) {
         <label>${tr("Cohort")}<select id="d-cohort"></select></label>
         <label>${tr("View")}<select id="d-view"></select></label>
         <label>${tr("Category")}<select id="d-category"></select></label>
-        <label class="wide">${tr("Search")}<input id="d-search" placeholder="${tr("BRCA or Methyl")}" value="${downloadFilter.search}" /></label>
+        <label class="wide">${tr("Search")}<input id="d-search" placeholder="${tr("BRCA or Methyl")}" value="${escapeHtml(downloadFilter.search)}" /></label>
         <button class="btn ghost small" type="button" id="d-select">${tr("Select visible")}</button>
         <button class="btn ghost small" type="button" id="d-clear">${tr("Clear")}</button>
       </div>
@@ -463,6 +463,7 @@ function renderDownloadsWorkflow(pane) {
   };
 
   const apply = () => {
+    downloadFilter.cohorts = null;
     downloadFilter.cohort = cohortSelect.value;
     downloadFilter.view = viewSelect.value;
     downloadFilter.category = categorySelect.value;
@@ -522,8 +523,8 @@ function startBatch(files, body, button) {
 
 /* ---------- Parameterised runs ---------- */
 
-const GENE_TOOLS = new Set(["heatmap", "heatmap_2", "expression_boxplot", "expression_dotplot", "volcano", "gene_survival", "cox", "pan_cancer_gene", "go", "go_2", "gsea", "pathway", "kegg"]);
-const CLUSTER_TOOLS = new Set(["consensus_clustering", "cluster_tracking"]);
+const GENE_TOOLS = new Set(window.ANALYSIS.filter(([group]) => group !== "Clustering").flatMap(([, tools]) => tools));
+const CLUSTER_TOOLS = new Set(["Consensus clustering", "Cluster tracking"]);
 
 function openRunForm(spec) {
   const id = "run-" + (spec.kind === "analysis" ? spec.tool : spec.task ? spec.task.id : "benchmark");
@@ -547,7 +548,7 @@ function renderAnalysisForm(pane, toolId) {
         <label>${tr("View")}<select id="a-view"></select></label>
         <label>${tr("Category")}<select id="a-category"></select></label>
         ${GENE_TOOLS.has(toolId) ? `<label class="wide">${tr("Genes")}<input id="a-genes" value="ESR1, GREB1" /></label>` : ""}
-        ${toolId === "volcano" || toolId === "kegg" ? `<label>${tr("Contrast")}<select id="a-contrast"><option>1 vs 0</option><option>2 vs 0</option><option>3 vs 0</option><option>4 vs 0</option></select></label>` : ""}
+        ${toolId === "Volcano plot" || toolId === "KEGG enrichment" ? `<label>${tr("Contrast")}<select id="a-contrast"><option>1 vs 0</option><option>2 vs 0</option><option>3 vs 0</option><option>4 vs 0</option></select></label>` : ""}
         ${GENE_TOOLS.has(toolId) ? `<label>${tr("Adjusted p")}<input id="a-p" value="0.05" /></label>` : ""}
         ${CLUSTER_TOOLS.has(toolId) ? `<label>${tr("Clusters")}<input id="a-k" value="3" /></label>` : ""}
       </div>
@@ -584,7 +585,7 @@ function renderAnalysisForm(pane, toolId) {
       cohort: cohortSelect.value,
       name: tool,
       params,
-      metric: toolId === "volcano" ? "2,643 significant features" : "",
+      metric: toolId === "Volcano plot" ? "2,643 significant features" : "",
     });
     openJobTab(job);
   };
@@ -879,6 +880,8 @@ const TASK_ALIASES = [
 ];
 
 function detectTask(text) {
+  const exact = Object.values(window.TASK_INDEX).sort((a,b) => b.name.length-a.name.length).find(task => text.toLowerCase().includes(task.name.toLowerCase()));
+  if (exact) return exact;
   const t = text.toLowerCase();
   for (const [pattern, name] of TASK_ALIASES) {
     if (pattern.test(t)) return window.TASK_INDEX[Object.keys(window.TASK_INDEX).find((id) => window.TASK_INDEX[id].name === name)] || null;
@@ -906,6 +909,8 @@ const TOOL_SYNONYMS = [
 
 function detectTool(text) {
   const t = text.toLowerCase();
+  const exact = window.ANALYSIS.flatMap(([, tools]) => tools).sort((a,b)=>b.length-a.length).find(tool => t.includes(tool.toLowerCase()) || t.includes((window.ZH[tool] || tool).toLowerCase()));
+  if (exact) return exact;
   for (const [pattern, name] of TOOL_SYNONYMS) {
     if (pattern.test(t)) return name;
   }
@@ -960,6 +965,7 @@ function pickTask(cohort, text) {
 
 function openQueryWith(next) {
   Object.assign(queryState, next);
+  selectCohort(next.cohort);
   lastQuery = null;
   openView("query");
 }
@@ -992,11 +998,11 @@ async function scenarioQueryIntent(text) {
     gene, cohort, view, category: tr(category), gene2,
   }));
   const n = window.COHORT_BY_ID[cohort].samples;
-  await runPlan(turn, "Plan · 3 steps", [
+  if (!(await runPlan(turn, "Plan · 3 steps", [
     { title: "Resolve cohort", tool: "get_study", out: tr("{cohort} · {n} samples · {view} indexed", { cohort, n: fmt(n), view }) },
     { title: "Read the feature", tool: "query_study_features", out: tr("{gene} and {gene2} across {n} samples", { gene, gene2, n: fmt(n) }) },
     { title: "Summarise", tool: "summarize_feature", out: tr("mean, spread, distribution and correlation") },
-  ]);
+  ]))) return;
 
   const data = queryValues(solved);
   const stats = featureStats(data.primary);
@@ -1052,11 +1058,11 @@ async function scenarioDownloadIntent(text) {
     view: view ? " · " + view : "",
     category: category ? " · " + tr(category) : "",
   }));
-  await runPlan(turn, "Plan · 3 steps", [
+  if (!(await runPlan(turn, "Plan · 3 steps", [
     { title: "Filter the catalog", tool: "list_download_catalog", out: tr("{n} files match", { n: files.length }) },
     { title: "Size the batch", tool: "list_download_catalog", out: formatBytes(bytes) },
     { title: "Build the list", tool: "cart", out: tr("{n} files ready to fetch", { n: files.length }) },
-  ]);
+  ]))) return;
 
   selectDownloadFiles(files, { cohorts: scopeCohorts, view, category });
   openView("downloads");
@@ -1095,19 +1101,20 @@ async function scenarioRunIntent(text) {
   const published = (task.official.find((row) => row[0] === method) || (task.external || []).find((row) => row[0] === method) || [null, null])[1];
 
   await say(turn, tr("I'll run {method} on {task} with the {view} {category} matrices.", { method, task: task.name, view, category: tr(category) }));
-  await runPlan(turn, "Plan · 3 steps", [
+  if (!(await runPlan(turn, "Plan · 3 steps", [
     { title: "Readiness", tool: "check_benchmark", out: tr("{cohort} · {view} indexed · runtime present", { cohort, view }) },
     { title: "Submit", tool: "run_benchmark_job", out: tr("job queued") },
     { title: "Score", tool: "list_local_results", out: tr("metrics written next to the published value") },
-  ]);
+  ]))) return;
 
+  selectCohort(cohort);
   const job = createDemoJob({
     kind: task.track,
     cohort,
     name: method + " · " + task.name,
     metric: task.metric,
     published,
-    params: { view, category, task: task.name, epochs: "50", seed: "2026" },
+    params: { view, category, task: task.name, epochs: text.match(/(?:epochs?|轮数)\s*[=:：]?\s*(\d+)/i)?.[1] || "50", seed: text.match(/(?:seed|种子)\s*[=:：]?\s*(\d+)/i)?.[1] || "2026" },
   });
   openJobTab(job);
   await say(turn, tr("Job {id} is running. Its log and artifacts fill in as it finishes; the published {metric} for {method} is {published}.", {
@@ -1130,18 +1137,19 @@ async function scenarioAnalysisIntent(text) {
   const genes = detectGenes(text);
 
   await say(turn, tr("I'll run {tool} on {cohort} with the {view} {category} matrices.", { tool: tr(tool), cohort, view, category: tr(category) }));
-  await runPlan(turn, "Plan · 3 steps", [
+  if (!(await runPlan(turn, "Plan · 3 steps", [
     { title: "Readiness", tool: "check_analysis", out: tr("{cohort} · {view} indexed", { cohort, view }) },
     { title: "Run", tool: "run_analysis_job", out: tr("job queued") },
     { title: "Collect artifacts", tool: "summarize_analysis_result", out: tr("summary, table and figure written") },
-  ]);
+  ]))) return;
 
+  selectCohort(cohort);
   const job = createDemoJob({
     kind: "analysis",
     cohort,
     name: tool,
     metric: tool === "Volcano plot" ? "2,643 significant features" : "",
-    params: { view, category, genes: genes.join(", "), p: "0.05" },
+    params: { view, category, genes: genes.join(", "), p: text.match(/(?:\bp|阈值)\s*[=：:<]\s*([.\d]+)/i)?.[1] || "0.05", k: text.match(/(?:\bk|簇数)\s*[=：:]?\s*(\d+)/i)?.[1] || "", contrast: text.match(/(\d+)\s*(?:vs\.?|对比)\s*(\d+)/i)?.[0] || "" },
   });
   openJobTab(job);
   await say(turn, tr("Job {id} is running. Its log and three artifacts are on the job page; the parameters are the ones you would submit on the live portal.", { id: job.id }));
@@ -1161,10 +1169,10 @@ async function scenarioJobsIntent(text) {
     return;
   }
   await say(turn, tr("I'll list what ran on this machine and open the most recent job."));
-  await runPlan(turn, "Plan · 2 steps", [
+  if (!(await runPlan(turn, "Plan · 2 steps", [
     { title: "Read the job table", tool: "list_recent_jobs", out: tr("{n} jobs · {m} failed", { n: window.RUN_TOTALS.total, m: window.RUN_TOTALS.failed }) },
     { title: "Pick the latest", tool: "get_job_status", out: window.RUNS[0] ? tr("{method} on {cohort}", { method: window.RUNS[0].method, cohort: window.RUNS[0].cohort }) : tr("nothing yet") },
-  ]);
+  ]))) return;
   openView("runs");
   const latest = window.RUNS.find((run) => demoJobs.has(run.id)) || window.RUNS[0];
   followups(turn, [
@@ -1178,15 +1186,16 @@ async function scenarioJobsIntent(text) {
 async function scenarioResourcesIntent(text) {
   const turn = agentTurn();
   const genes = detectGenes(text);
-  const query = genes[0] || "ESR1";
+  const identifier = window.LINKS.find(link => text.toLowerCase().includes(link.id.toLowerCase()));
+  const query = identifier?.id || genes[0] || "ESR1";
   await say(turn, tr("I'll look up {gene} in the mapping files shipped with the repository.", { gene: query }));
-  await runPlan(turn, "Plan · 2 steps", [
+  if (!(await runPlan(turn, "Plan · 2 steps", [
     { title: "Search STRING and KEGG", tool: "search_knowledge", out: tr("matches for {gene}", { gene: query }) },
     { title: "Open resources", tool: "search_knowledge", out: tr("filtered to {gene}", { gene: query }) },
-  ]);
+  ]))) return;
   resourceFilter = query;
   openView("resources");
-  const rows = window.LINKS.filter((link) => link.gene.toLowerCase().includes(query.toLowerCase()));
+  const rows = window.LINKS.filter((link) => [link.gene, link.id].some(value => value.toLowerCase().includes(query.toLowerCase())));
   const table = el(`<table class="mini-table"><thead><tr><th>${tr("Gene")}</th><th>${tr("Source")}</th><th>${tr("Identifier")}</th><th>${tr("Kind")}</th></tr></thead><tbody></tbody></table>`);
   rows.forEach((link) => $("tbody", table).append(el(`<tr><td><code>${link.gene}</code></td><td>${link.source}</td><td><code>${link.id}</code></td><td>${tr(link.note)}</td></tr>`)));
   inlineArtifact(turn, tr("Mappings for {gene}", { gene: query }), tr("{n} entries", { n: rows.length }), table, () => openView("resources"));
@@ -1209,3 +1218,135 @@ async function scenarioListIntent() {
     [tr("What does the collection contain?"), "这个集合包含什么？"],
   ]);
 }
+
+/* ---------- Capability tour ---------- */
+
+const TOUR = [
+  {
+    group: "Data at a glance",
+    items: [
+      { title: "Matrix coverage", desc: "33 cohorts, four views, six categories, one square per matrix.", run: () => openView("overview") },
+      { title: "Cohort detail", desc: "Patients, labels, survival endpoints and the path back to the source file.", run: () => { openView("studies"); } },
+      { title: "Label systems", desc: "25 label sets in three families, each with its minimum-class screen.", run: () => openLabelsTab() },
+      { title: "Collection composition", desc: "Nested availability from 10,651 patients down to 5,709.", run: () => send("这个集合包含什么？") },
+      { title: "All cohorts", desc: "The full cohort table with patients and label sets.", run: () => send("看看有哪些队列") },
+    ],
+  },
+  {
+    group: "Query a feature",
+    items: [
+      { title: "Read one gene", desc: "Values across every sample, with mean, spread and distribution.", run: () => send("查 ESR1 在 BRCA 里的表达") },
+      { title: "Compare two genes", desc: "Scatter and Pearson r between two features.", run: () => send("查 ESR1 和 GREB1 的相关性") },
+      { title: "Export sample values", desc: "Download the per-sample table as CSV.", run: () => send("查 TP53 在 BRCA 里的表达") },
+    ],
+  },
+  {
+    group: "Benchmark",
+    items: [
+      { title: "Four tracks, 13 tasks", desc: "Phenotype, subtyping, time-to-event and reconstruction.", run: () => openView("benchmark") },
+      { title: "Phenotype ranking", desc: "Macro-F1 across five tasks, official and external.", run: () => send("跑表型轨道，按 Macro-F1 排名") },
+      { title: "Subtyping", desc: "ARI without labels, BRCA and ESCA.", run: () => send("对 BRCA 和 ESCA 聚类，比较 ARI") },
+      { title: "Survival", desc: "Three-year Uno C-index on BRCA PFI, KIRC OS, LUAD OS.", run: () => send("BRCA PFI 用三年 C-index 评分") },
+      { title: "Reconstruction", desc: "Withhold a modality, rebuild it, then reuse it.", run: () => send("遮住 BRCA 的甲基化再重建") },
+      { title: "Against the paper", desc: "Local score, published score and the gap per method.", run: () => send("为什么本地 PAM50 模型比论文低？") },
+    ],
+  },
+  {
+    group: "Run something",
+    items: [
+      { title: "Run a model", desc: "Pick method, view and category, then submit.", run: () => send("在 BRCA 上跑 XGBoost") },
+      { title: "Downstream analysis", desc: "15 tools with parameters, logs and artifacts.", run: () => openView("analysis") },
+      { title: "GO enrichment", desc: "Enrichment over the significant genes.", run: () => send("跑 GO 富集") },
+      { title: "Watch a job", desc: "Status, log tail and downloadable artifacts.", run: () => openView("runs") },
+    ],
+  },
+  {
+    group: "Download and ingest",
+    items: [
+      { title: "Filter and select", desc: "615 matrices by cohort, view and category, sized before fetching.", run: () => openView("downloads") },
+      { title: "Assemble a list", desc: "Put a batch in the cart and produce its manifest.", run: () => send("下载 BRCA 的 Top 甲基化数据") },
+      { title: "Index a cohort", desc: "Fetch and index matrices that are not local yet.", run: () => send("把还没有本地矩阵的队列索引好") },
+    ],
+  },
+  {
+    group: "Find and fix",
+    items: [
+      { title: "Failed runs", desc: "Which failures still matter, and which are superseded.", run: () => send("还有失败的运行吗？") },
+      { title: "Gene mappings", desc: "STRING and KEGG identifiers from the shipped files.", run: () => send("ESR1 的 STRING 编号") },
+      { title: "Source validation", desc: "2.35 billion derived entries compared, no mismatch.", run: () => openView("overview") },
+    ],
+  },
+];
+
+let tourReturnFocus = null;
+
+function openTour() {
+  if (document.querySelector(".tour-overlay")) return;
+  tourReturnFocus = document.activeElement;
+
+  const overlay = el(`
+    <div class="tour-overlay" role="dialog" aria-modal="true" aria-labelledby="tour-title">
+      <div class="tour-sheet">
+        <header class="tour-head">
+          <div>
+            <p class="tour-eyebrow">${tr("Capabilities")}</p>
+            <h2 id="tour-title">${tr("What the workbench can do")}</h2>
+            <p class="tour-sub">${tr("Every item below runs from this window. Pick one and watch the workspace answer.")}</p>
+          </div>
+          <button class="tour-close" type="button" aria-label="${tr("Close")}">×</button>
+        </header>
+        <div class="tour-body"></div>
+        <footer class="tour-foot">
+          <span>${tr("Or type in the composer — try /query, /run, /download.")}</span>
+          <button class="btn ghost small" type="button" data-tour-chat>${tr("Back to the conversation")}</button>
+        </footer>
+      </div>
+    </div>`);
+
+  const body = $(".tour-body", overlay);
+  for (const group of TOUR) {
+    const section = el(`<section class="tour-group"><h3>${tr(group.group)}</h3><div class="tour-items"></div></section>`);
+    for (const item of group.items) {
+      const button = el(`<button class="tour-item" type="button">
+        <strong>${tr(item.title)}</strong>
+        <span>${tr(item.desc)}</span>
+      </button>`);
+      button.onclick = () => {
+        closeTour();
+        item.run();
+      };
+      $(".tour-items", section).append(button);
+    }
+    body.append(section);
+  }
+
+  const close = () => closeTour();
+  $(".tour-close", overlay).onclick = close;
+  $("[data-tour-chat]", overlay).onclick = close;
+  overlay.addEventListener("click", (event) => {
+    if (event.target === overlay) close();
+  });
+
+  document.body.append(overlay);
+  document.body.classList.add("tour-open");
+  $(".tour-close", overlay).focus();
+}
+
+function closeTour() {
+  const overlay = document.querySelector(".tour-overlay");
+  if (!overlay) return;
+  overlay.remove();
+  document.body.classList.remove("tour-open");
+  if (tourReturnFocus && tourReturnFocus.isConnected) tourReturnFocus.focus();
+  tourReturnFocus = null;
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.querySelector(".tour-overlay")) {
+    event.preventDefault();
+    closeTour();
+  }
+});
+
+const tourButton = document.getElementById("tour");
+if (tourButton) tourButton.addEventListener("click", openTour);

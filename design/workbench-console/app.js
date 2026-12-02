@@ -11,7 +11,7 @@ function savedLang() {
     const saved = localStorage.getItem("mlomics-lang");
     if (saved === "zh" || saved === "en") return saved;
   } catch (_) { /* private mode */ }
-  return (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  return "zh";
 }
 
 function clip(text) {
@@ -84,11 +84,22 @@ function showTab(id) {
   pane.innerHTML = "";
   pane.scrollTop = 0;
   const tab = state.tabs.find((item) => item.id === id);
-  if (tab) tab.render(pane);
+  if (tab) {
+    if (id !== "overview") {
+      const head = el('<header class="view-title"><small>MLOmics Atlas</small><h1></h1></header>');
+      $("h1", head).textContent = tr(tab.title);
+      pane.append(head);
+    }
+    tab.render(pane);
+    if (id === "overview") atlasOverview(pane);
+  }
+  if (document.querySelector(`#nav [data-view="${CSS.escape(id)}"]`)) {
+    document.querySelectorAll("#nav a").forEach(link => link.classList.toggle("active",link.dataset.view === id));
+  }
 }
 
 function openArtifact(id, title, render) {
-  if (!fresh()) return;
+  if (state.busy && !fresh()) return;
   if (!state.tabs.some((tab) => tab.id === id)) state.tabs.push({ id, title, render });
   showTab(id);
 }
@@ -317,6 +328,7 @@ function toggleContextMenu(anchor) {
 }
 
 const COMMANDS = [
+  ["/help","Command guide"], ["/open","Switch view"], ["/actions","Available actions"],
   ["/query", "Read one feature across every sample"],
   ["/run", "Run a benchmark task on the selected cohort"],
   ["/download", "Assemble a download list for the selected cohorts"],
@@ -370,7 +382,7 @@ input.addEventListener("keydown", (event) => {
 $("#composer").addEventListener("submit", (event) => {
   event.preventDefault();
   const typed = input.value.trim();
-  if (!typed || state.busy) return;
+  if (!typed || (state.busy && !pendingGate)) return;
   const canonical = input.dataset.canonical;
   const text = canonical && typed === tr(canonical) ? canonical : typed;
   delete input.dataset.canonical;
@@ -381,6 +393,7 @@ $("#composer").addEventListener("submit", (event) => {
 });
 
 function fillPrompt(english) {
+  showAgent(true);
   input.dataset.canonical = english;
   input.value = tr(english);
   input.focus();
@@ -401,8 +414,9 @@ $("#autonomy").addEventListener("click", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "/" && document.activeElement !== input) {
+  if (event.key === "/" && !event.target.closest("input,select,textarea,[contenteditable=true]")) {
     event.preventDefault();
+    showAgent(true);
     input.focus();
   }
 });
@@ -413,61 +427,7 @@ function scrollDown() {
   log.scrollTop = log.scrollHeight;
 }
 
-function renderHome() {
-  log.innerHTML = "";
-  const t = window.TOTALS;
-  const indexed = window.COHORTS.filter((c) => c.indexed.length > 0).length;
-  const missing = t.cancers - indexed;
-  const home = el(`<div class="home">
-    <h2 class="home-title">${tr("Workbench")}</h2>
-    <p class="home-sub">${tr("{patients} tumour patients across {cancers} cancers, four matrix views and {tasks} frozen tasks. Describe a goal below and Helix will plan and run the whole chain.", {
-      patients: fmt(t.tumourPatients), cancers: t.cancers, tasks: t.tasks,
-    })}</p>
-    <div class="block-label">${tr("Helix noticed")}</div>
-    <div class="attention">
-      <div><i></i><span><strong>${tr("The local PAM50 model trails the published score by 0.085")}</strong><p>${tr("MLP reaches 0.786 Macro-F1 here against 0.871 in the published table. XGBoost is within 0.008 on the same matrices.")}</p></span><button class="btn small" data-go="compare">${tr("Investigate")}</button></div>
-      <div><i class="idle"></i><span><strong>${tr("{n} failed runs, none still blocking", { n: window.RUN_TOTALS.failed })}</strong><p>${tr("Every failed method has a later successful run. The last NEMO failure was a missing R function.")}</p></span><button class="btn small" data-go="diagnose">${tr("Review")}</button></div>
-      <div><i class="idle"></i><span><strong>${tr("{n} cohorts have no local matrix", { n: missing })}</strong><p>${tr("Top scale for all of them is 4 matrices each. The collection is published and ready to index.")}</p></span><button class="btn small" data-go="ingest">${tr("Prepare")}</button></div>
-    </div>
-    <div class="block-label">${tr("Ask for it in the composer")} <span>${tr("every view works from chat")}</span></div>
-    <div class="quick">
-      <button class="quick-card" data-go="query">${tr("Read a gene across samples")}<code>查 ESR1 在 BRCA 里的表达</code></button>
-      <button class="quick-card" data-go="download">${tr("Assemble a download list")}<code>下载 BRCA 的 Top 甲基化数据</code></button>
-      <button class="quick-card" data-go="run">${tr("Run a benchmark task")}<code>在 BRCA 上跑 XGBoost</code></button>
-    </div>
-    <div class="block-label">${tr("Start from a track")} <span>${tr("each runs end to end")}</span></div>
-    <div class="tracks">
-      <button class="track-card" data-go="phenotype">
-        <span class="track-tag">${tr("Phenotype")} · Macro-F1</span>
-        <strong>${tr("Predict the published label")}</strong>
-        <em>${window.TRACK_BY_ID.phenotype.tasks.map((x) => x.name).join(" · ")}</em>
-        <b>${window.TRACK_BY_ID.phenotype.tasks.length} tasks →</b>
-      </button>
-      <button class="track-card" data-go="subtyping">
-        <span class="track-tag">${tr("Subtyping")} · ARI</span>
-        <strong>${tr("Recover the clusters without labels")}</strong>
-        <em>${window.TRACK_BY_ID.subtyping.tasks.map((x) => x.name).join(" · ")}</em>
-        <b>${window.TRACK_BY_ID.subtyping.tasks.length} tasks →</b>
-      </button>
-      <button class="track-card" data-go="survival">
-        <span class="track-tag">${tr("Time-to-event")} · C-index</span>
-        <strong>${tr("Score survival endpoints")}</strong>
-        <em>${window.TRACK_BY_ID["time-to-event"].tasks.map((x) => x.name).join(" · ")}</em>
-        <b>${window.TRACK_BY_ID["time-to-event"].tasks.length} tasks →</b>
-      </button>
-      <button class="track-card" data-go="reconstruction">
-        <span class="track-tag">${tr("Reconstruction")} · RMSE</span>
-        <strong>${tr("Withhold a modality and rebuild it")}</strong>
-        <em>${window.TRACK_BY_ID.reconstruction.tasks.map((x) => x.name).join(" · ")}</em>
-        <b>${window.TRACK_BY_ID.reconstruction.tasks.length} tasks →</b>
-      </button>
-    </div>
-  </div>`);
-  home.querySelectorAll("[data-go]").forEach((button) => {
-    button.onclick = () => send(PROMPTS[button.dataset.go]);
-  });
-  log.append(home);
-}
+function renderHome() { atlasHome(); }
 
 const PROMPTS = {
   query: "查 ESR1 在 BRCA 里的表达",
@@ -488,6 +448,13 @@ const PROMPTS = {
 function route(text) {
   const t = text.toLowerCase().trim();
 
+  const track = t.match(/^\/track\s+(phenotype|subtyping|time-to-event|reconstruction)$/);
+  if (track) return () => scenarioTrack(track[1]);
+  if (t === "/labels") return scenarioLabels;
+  if (t === "/coverage") return scenarioCoverage;
+  if (t === "/volcano") return scenarioVolcano;
+  if (t === "/go") return scenarioGO;
+  if (t.startsWith("/mapping")) return () => scenarioResourcesIntent(text);
   // Explicit commands win over keyword matching, so /run never lands on compare.
   if (t.startsWith("/run")) return () => scenarioRunIntent(text);
   if (t.startsWith("/tasks")) return () => scenarioTrack(state.track);
@@ -502,6 +469,20 @@ function route(text) {
   // A job id resolves straight to the job.
   if (/\b(dm[0-9a-f]{4}|[0-9a-f]{8})\b/.test(t)) return () => scenarioJobsIntent(text);
 
+  if (Object.values(PROMPTS).includes(text)) {
+    const named = {compare:scenarioCompare, volcano:scenarioVolcano, ingest:scenarioIngest, diagnose:scenarioDiagnose,
+      survival:()=>scenarioTrack("time-to-event"), subtyping:()=>scenarioTrack("subtyping"),
+      phenotype:()=>scenarioTrack("phenotype"), reconstruction:()=>scenarioTrack("reconstruction")};
+    const key=Object.keys(PROMPTS).find(k=>PROMPTS[k]===text);
+    if(named[key])return named[key];
+  }
+  if (/失败|报错|diagnose|failed/.test(t)) return scenarioDiagnose;
+  if (/^(?:展示|查看|画|绘制|show|plot)\s*(?:brca\s*)?(?:火山图|volcano plot)[。.!]?$/.test(t)) return scenarioVolcano;
+  if (wantsResources(text)) return () => scenarioResourcesIntent(text);
+  if (wantsDownload(text)) return () => scenarioDownloadIntent(text);
+  if (wantsAnalysis(text)) return () => scenarioAnalysisIntent(text);
+  if (wantsQuery(text)) return () => scenarioQueryIntent(text);
+  if (wantsRun(text)) return () => scenarioRunIntent(text);
   if (/label system|label set|how many labels|classes|标签体系|标签集|分型|\bgrades?\b/.test(t)) return scenarioLabels;
   if (/what does the collection|composition|nested|funnel|cohort size|有什么|覆盖|组成|包含什么|有哪些数据/.test(t)) return scenarioCoverage;
   if (/reconstruct|withhold|missing modal|imput|重建|填补|缺失模态/.test(t)) return () => scenarioTrack("reconstruction");
@@ -529,6 +510,8 @@ function route(text) {
 
 
 async function send(text) {
+  showAgent(true);
+  if (atlasControl(text)) return;
   if (state.busy) return;
   if (log.querySelector(".home")) log.innerHTML = "";
   state.busy = true;
@@ -636,6 +619,7 @@ function gate(plan, text, action, row) {
     no.onclick = () => finish(false);
     yes.onclick = () => finish(true);
     pendingGate = finish;
+    $("#send").disabled = false;
     plan.append(bar);
     scrollDown();
   });
@@ -819,6 +803,7 @@ function trackNarrative(trackId) {
 }
 
 async function scenarioTrack(trackId) {
+  state.track = trackId;
   const track = window.TRACK_BY_ID[trackId];
   const turn = agentTurn();
   const story = trackNarrative(trackId);
@@ -860,11 +845,11 @@ async function scenarioRunMethod(text) {
   const turn = agentTurn();
   const name = method || "MLP";
   await say(turn, tr("I'll run {method} on {task} and compare it with the published entry.", { method: name, task: task.name }));
-  await runPlan(turn, "Plan · 3 steps", [
+  if (!(await runPlan(turn, "Plan · 3 steps", [
     { title: "Readiness", tool: "check_benchmark", out: tr("{cohort} · {view} matrices indexed", { cohort: task.cohort, view: "Top" }) },
     { title: "Train", tool: "run_benchmark_job", jobs: [{ label: name, stopAt: 72 }], out: tr("Completed · model artifact written") },
     { title: "Score", tool: "list_local_results", out: tr("Metric recorded next to the published value") },
-  ]);
+  ]))) return;
   inlineArtifact(turn, `${task.name} · ${name}`, task.cohortLabel, rankBars(task), () => openTaskTab(task.id));
   await say(turn, tr("The published entry for {method} is {score}; the local run is recorded separately and never overwrites it.", {
     method: name, score: (task.official.find((x) => x[0] === name) || task.external?.find((x) => x[0] === name) || [, null])[1]?.toFixed(3) ?? "—",
@@ -875,12 +860,12 @@ async function scenarioCompare() {
   const turn = agentTurn();
   const task = window.TASK_INDEX["brca-pam50"];
   await say(turn, "I'll pull the local BRCA PAM50 results, line them up with the published table, and check how each run was configured.");
-  await runPlan(turn, "Plan · 4 steps", [
+  if (!(await runPlan(turn, "Plan · 4 steps", [
     { title: "Read cohort", tool: "get_study", out: "1,096 patients · 5 PAM50 subtypes · 4 views available" },
     { title: "Collect local metrics", tool: "list_local_results", out: "3 methods with a local Macro-F1" },
     { title: "Fetch published scores", tool: "published_leaderboards", out: "Published Macro-F1 exists for all 5 official baselines and CustOmics" },
     { title: "Inspect run parameters", tool: "get_job_status ×3", out: "MLP used 50 epochs; XGBoost used its upstream defaults" },
-  ]);
+  ]))) return;
 
   inlineArtifact(turn, "Macro-F1 · local vs published", "BRCA · PAM50 · Top · 4 omics", dumbbell(task), () => openCompareTab());
   openCompareTab();
@@ -900,7 +885,7 @@ async function scenarioCompare() {
     return;
   }
   const next = agentTurn();
-  await runPlan(next, "Re-run · 2 steps", [
+  if (!(await runPlan(next, "Re-run · 2 steps", [
     { title: "Readiness", tool: "check_benchmark", out: "Ready: matrices indexed, Python dependencies present" },
     {
       title: "Train", tool: "run_benchmark_job",
@@ -909,7 +894,7 @@ async function scenarioCompare() {
       track: ["BRCA", "brca-pam50", ["MLP · seed 1", "MLP · seed 2", "MLP · seed 3"]],
       out: "Running in the background. The comparison updates when the three seeds land.",
     },
-  ]);
+  ]))) return;
   await say(next, "You can keep working. When the seeds finish I'll report the mean and the spread, and flag the method if it stays more than 0.05 below the paper.");
 }
 
@@ -938,12 +923,12 @@ function exportCompare() {
 async function scenarioVolcano() {
   const turn = agentTurn();
   await say(turn, "I'll run a differential expression test on mRNA between label 1 and label 0, then summarise the strongest genes.");
-  await runPlan(turn, "Plan · 4 steps", [
+  if (!(await runPlan(turn, "Plan · 4 steps", [
     { title: "Resolve groups", tool: "get_study", out: "PAM50 labels 0–4 · label 1 has 42 samples, label 0 has 353" },
     { title: "Readiness", tool: "check_analysis", out: "Ready: BRCA mRNA Top indexed, 5,000 features × 671 samples" },
     { title: "Run volcano analysis", tool: "run_analysis_job", jobs: [{ label: "cf29c523" }], out: "Job cf29c523 completed · 4 artifacts" },
     { title: "Summarise", tool: "summarize_analysis_result", out: "2,643 of 5,000 features significant at adjusted p < 0.05" },
-  ]);
+  ]))) return;
   inlineArtifact(turn, "Volcano · label 1 vs 0", "BRCA · mRNA · Top", volcano({ width: 480, height: 230, labels: 4 }), () => openVolcanoTab());
   openVolcanoTab();
   await say(turn, "Over half the panel differs between the two groups, so the split is strong. The top hits are mostly lower in label 1, led by ESR1 (−1.89) and the estrogen-responsive GREB1 (−1.55). That pattern suggests label 1 is an ER-low group; check the subtype key before naming it.");
@@ -980,11 +965,11 @@ async function scenarioDiagnose() {
   const turn = agentTurn();
   const failed = window.RUN_TOTALS.failed;
   await say(turn, "I'll check each failed run against later runs of the same method and cohort.");
-  await runPlan(turn, "Plan · 3 steps", [
+  if (!(await runPlan(turn, "Plan · 3 steps", [
     { title: "List failed runs", tool: "list_recent_jobs", out: tr("{n} failed: 5 on BRCA, 3 on ESCA, 3 on KIRC, 2 others", { n: failed }) },
     { title: "Match with later runs", tool: "list_local_results", out: tr("All {n} have a later completed run with the same method and cohort", { n: failed }) },
     { title: "Read the latest failure", tool: "get_job_log b790200d", out: '<code>Error in nemo.affinity.graph(mats): could not find function "nemo.affinity.graph"</code>' },
-  ]);
+  ]))) return;
   await say(turn, "Nothing is blocking. The most recent failure, NEMO on ESCA, could not find the NEMO R function. The NEMO run eleven minutes later completed with ARI 0.972, so the environment was fixed in between.");
   await say(turn, "I'd archive these so the Runs page only shows failures that still need attention.");
   followups(turn, [
@@ -1096,11 +1081,11 @@ async function scenarioPairs() {
 async function scenarioGO() {
   const turn = agentTurn();
   await say(turn, "I'll take the significant genes from the volcano run and test them for enriched Gene Ontology terms.");
-  await runPlan(turn, "Plan · 3 steps", [
+  if (!(await runPlan(turn, "Plan · 3 steps", [
     { title: "Read the gene list", tool: "read_job_artifact cf29c523", out: "2,643 significant genes · down-regulated in label 1 dominate the top of the list" },
     { title: "Run enrichment", tool: "run_analysis_job", jobs: [{ label: "go" }], out: "Completed · 5 terms pass the p-value cutoff" },
     { title: "Summarise", tool: "summarize_analysis_result", out: "Top term: response to estrogen" },
-  ]);
+  ]))) return;
   inlineArtifact(turn, "GO enrichment · demo stand-in", "built from the genes in job cf29c523", goTable(), () => openGOTab());
   openGOTab();
   await say(turn, "The top of the list is estrogen biology: response to estrogen, then mammary gland epithelium development. That lines up with ESR1 and GREB1 being the strongest genes and supports reading label 1 as the ER-low group. The table is a stand-in with the shape of the real enrichment output; the product fills it from the local enrichment engine.");
@@ -1137,10 +1122,10 @@ async function scenarioTool() {
   const study = state.tokens.find((token) => token.kind === "cohort")?.label || "BRCA";
   const turn = agentTurn();
   await say(turn, tr("I'll run this on {study} with the indexed matrices and the default parameters.", { study }));
-  await runPlan(turn, "Plan · 2 steps", [
+  if (!(await runPlan(turn, "Plan · 2 steps", [
     { title: "Readiness", tool: "check_analysis", out: tr("Ready · {study} Top is indexed", { study }) },
     { title: "Run", tool: "run_analysis_job", jobs: [{ label: study }], out: "Completed · plot and table written" },
-  ]);
+  ]))) return;
   inlineArtifact(turn, "Analysis output", `${study} · Top`, el(`<table class="mini-table"><tbody>
       <tr><td>${tr("Study")}</td><td>${study}</td></tr>
       <tr><td>${tr("View")}</td><td>Top</td></tr>
@@ -1510,7 +1495,7 @@ function openGOTab() {
 
 function applyLang() {
   document.documentElement.lang = state.lang === "zh" ? "zh-CN" : "en";
-  document.title = tr("MLOmics Workbench — design prototype");
+  document.title = "MLOmics Atlas · " + tr("Research workspace");
   $("#lang").setAttribute("aria-label", tr("Language"));
   document.querySelectorAll("[data-i18n]").forEach((node) => {
     node.textContent = tr(node.dataset.i18n);
