@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MLOmics Workbench — design prototype</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="rail">
+      <div class="wordmark">
+        <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <strong>MLOmics</strong>
+      </div>
+
+      <nav class="nav" id="nav">
+        <a class="active" href="#" data-view="overview"><span data-i18n="Workbench">Workbench</span></a>
+        <a href="#" data-view="studies"><span data-i18n="Cohorts">Cohorts</span><em>33</em></a>
+        <a href="#" data-view="benchmark"><span data-i18n="Benchmark">Benchmark</span><em>25</em></a>
+        <a href="#" data-view="analysis"><span data-i18n="Analysis">Analysis</span><em>15</em></a>
+        <a href="#" data-view="runs"><span data-i18n="Runs">Runs</span><em>54</em></a>
+        <a href="#" data-view="downloads"><span data-i18n="Downloads">Downloads</span></a>
+        <a href="#" data-view="resources"><span data-i18n="Resources">Resources</span></a>
+      </nav>
+
+      <div class="rail-section">
+        <h6 data-i18n="Sessions">Sessions</h6>
+        <button class="session active" data-session="new"><i class="dot run"></i><span data-i18n="New session">New session</span></button>
+        <button class="session" data-session="pam50"><i class="dot ok"></i><span data-i18n="BRCA PAM50 · phenotype">BRCA PAM50 · phenotype</span></button>
+        <button class="session" data-session="esca"><i class="dot ok"></i><span data-i18n="ESCA clustering">ESCA clustering</span></button>
+        <button class="session" data-session="pfi"><i class="dot fail"></i><span data-i18n="BRCA PFI · survival">BRCA PFI · survival</span></button>
+      </div>
+
+      <div class="rail-foot">
+        <div><i class="dot ok"></i>API <code>127.0.0.1:8000</code></div>
+        <div><i class="dot ok"></i>Benchmark repo <code>v2</code></div>
+        <div><i class="dot"></i><span data-i18n="No GPU, CPU builds">No GPU, CPU builds</span></div>
+      </div>
+    </aside>
+
+    <section class="thread">
+      <header class="thread-head">
+        <h1 id="thread-title">New session</h1>
+        <div class="head-controls">
+          <div class="lang" id="lang" role="group">
+            <button type="button" data-lang="en">EN</button>
+            <button type="button" data-lang="zh">中文</button>
+          </div>
+          <div class="autonomy" id="autonomy" data-i18n-title="How much Helix may do without asking" title="How much Helix may do without asking">
+            <button data-mode="ask" data-i18n="Ask first">Ask first</button>
+            <button data-mode="auto" class="active" data-i18n="Run plan">Run plan</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="log" id="log"></div>
+
+      <form class="composer" id="composer" autocomplete="off">
+        <div class="slash" id="slash" hidden></div>
+        <div class="tokens" id="tokens"></div>
+        <textarea id="input" rows="2" data-i18n-placeholder="Describe what you want to find out. Helix plans the steps and runs them." placeholder="Describe what you want to find out. Helix plans the steps and runs them."></textarea>
+        <div class="composer-foot">
+          <div class="hints" id="hints"><code>/run</code><code>/compare</code><code>/analyze</code><code>/ingest</code></div>
+          <button class="btn solid small" type="submit" id="send"><span data-i18n="Send">Send</span> <kbd>↵</kbd></button>
+        </div>
+      </form>
+    </section>
+
+    <section class="workspace">
+      <nav class="tabs" id="tabs"></nav>
+      <div class="pane" id="pane"></div>
+    </section>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="volcano.js"></script>
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
