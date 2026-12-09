@@ -28,7 +28,7 @@ function gaussianFrom(rnd) {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }
 
-const QUERY_GENES = ["ESR1", "GREB1", "TP53", "PIK3CA", "BRCA1", "GATA3", "DBNDD2", "KRT8P41"];
+const QUERY_GENES = ["ESR1", "GREB1", "TP53", "PIK3CA", "BRCA1", "GATA3", "DBNDD2", "KRT8P41", "EGFR", "KRAS", "VHL", "IDH1", "ERBB2", "PTEN", "MYC", "STK11"];
 
 function geneProfile(gene) {
   const hit = window.VOLCANO.find((row) => row[0] === gene);
@@ -317,7 +317,7 @@ function scatterChart(xs, ys, geneA, geneB) {
   for (let i = 0; i < xs.length; i += step) {
     svg += `<circle cx="${x(xs[i]).toFixed(1)}" cy="${y(ys[i]).toFixed(1)}" r="2.2" fill="#2f5d8a" fill-opacity="0.45"/>`;
   }
-  svg += `<text x="${W - pad.r}" y="${pad.t + 8}" text-anchor="end">${escapeHtml(geneA)} → · ${escapeHtml(geneB)} ↑</text>`;
+  svg += `<text x="${W - pad.r - 6}" y="${pad.t + 10}" text-anchor="end">${escapeHtml(geneA)} → · ${escapeHtml(geneB)} ↑</text>`;
   svg += "</svg>";
   const wrap = el("<div></div>");
   wrap.innerHTML = svg;
@@ -906,7 +906,7 @@ function detectCategory(text) {
 }
 
 const GENE_VOCAB = new Set([...QUERY_GENES, ...window.VOLCANO.map((row) => row[0])]);
-const NOT_A_GENE = new Set(["BRCA", "COAD", "GBM", "LGG", "OV", "ACC", "KIRC", "KIRP", "LIHC", "LUAD", "LUSC", "PRAD", "THCA", "THYM", "ESCA", "BLCA", "CESC", "CHOL", "DLBC", "HNSC", "KICH", "LAML", "MESO", "PAAD", "PCPG", "READ", "SARC", "SKCM", "STAD", "TGCT", "UCEC", "UCS", "UVM", "TOP", "FULL", "NORMAL", "ALIGNED", "KRAS", "GO", "GSEA", "KEGG", "CNV", "RPPA", "KM", "OS", "PFI", "DFS", "DSS", "DFI", "ARI", "SIL", "LPS", "MLP", "RSF", "SNF", "NEMO", "MICE", "SVD", "GAIN", "GRAPE", "XGBOOST"]);
+const NOT_A_GENE = new Set(["BRCA", "COAD", "GBM", "LGG", "OV", "ACC", "KIRC", "KIRP", "LIHC", "LUAD", "LUSC", "PRAD", "THCA", "THYM", "ESCA", "BLCA", "CESC", "CHOL", "DLBC", "HNSC", "KICH", "LAML", "MESO", "PAAD", "PCPG", "READ", "SARC", "SKCM", "STAD", "TGCT", "UCEC", "UCS", "UVM", "TOP", "FULL", "NORMAL", "ALIGNED", "GO", "GSEA", "KEGG", "CNV", "RPPA", "KM", "OS", "PFI", "DFS", "DSS", "DFI", "ARI", "SIL", "LPS", "MLP", "RSF", "SNF", "NEMO", "MICE", "SVD", "GAIN", "GRAPE", "XGBOOST"]);
 
 function detectGenes(text) {
   const upper = text.toUpperCase();
@@ -1082,18 +1082,26 @@ async function scenarioQueryIntent(text) {
   ]);
 }
 
-function queryPeek(state) {
-  const { samples, primary } = queryValues(state);
+function queryPeek(qState) {
+  const { samples, primary, secondary } = queryValues(qState);
   const stats = featureStats(primary);
+  const r = pearson(samples.map((_, i) => [primary[i], secondary[i]]));
   const wrap = el('<div class="peek"></div>');
-  const row = el(`<div class="peek-stats">
-    <span><b>${stats.mean.toFixed(2)}</b>${tr("mean")}</span>
-    <span><b>${stats.sd.toFixed(2)}</b>${tr("SD")}</span>
-    <span><b>${stats.min.toFixed(1)}–${stats.max.toFixed(1)}</b>${tr("range")}</span>
-    <span><b>${fmt(samples.length)}</b>${tr("samples")}</span>
+  wrap.append(el(`<div class="inline-kpi-strip">
+    <span>${escapeHtml(qState.gene)} ${tr("Mean")}: <b>${stats.mean.toFixed(2)}</b></span>
+    <span>${tr("SD")}: <b>${stats.sd.toFixed(2)}</b></span>
+    <span>${tr("Median")}: <b>${stats.median.toFixed(2)}</b></span>
+    <span>${tr("Range")}: <b>${stats.min.toFixed(1)} – ${stats.max.toFixed(1)}</b></span>
+    <span>${escapeHtml(qState.gene)} × ${escapeHtml(qState.gene2)} Pearson r: <b>${r.toFixed(3)}</b></span>
+    <span>${tr("Samples")}: <b>${fmt(samples.length)}</b></span>
+  </div>`));
+  const split = el(`<div class="inline-split-card">
+    <div class="inline-subpanel"><h4>${escapeHtml(qState.gene)} · ${tr("Distribution")}</h4><div class="q-hist"></div></div>
+    <div class="inline-subpanel"><h4>${escapeHtml(qState.gene)} vs ${escapeHtml(qState.gene2)} (r = ${r.toFixed(3)})</h4><div class="q-scat"></div></div>
   </div>`);
-  wrap.append(row);
-  wrap.append(histogramChart(primary, state.gene));
+  $(".q-hist", split).append(histogramChart(primary, qState.gene));
+  $(".q-scat", split).append(scatterChart(primary, secondary, qState.gene, qState.gene2));
+  wrap.append(split);
   return wrap;
 }
 
@@ -1180,6 +1188,7 @@ async function scenarioRunIntent(text) {
     params: { view, category, task: task.name, epochs: text.match(/(?:epochs?|轮数)\s*[=:：]?\s*(\d+)/i)?.[1] || "50", seed: text.match(/(?:seed|种子)\s*[=:：]?\s*(\d+)/i)?.[1] || "2026" },
   });
   openJobTab(job);
+  inlineArtifact(turn, `${task.name} · ${method}`, `${cohort} · ${view} · ${task.metric}`, rankBars(task), () => openJobTab(job));
   await say(turn, tr("Job {id} is running. Its log and artifacts fill in as it finishes; the published {metric} for {method} is {published}.", {
     id: job.id, metric: task.metric, method,
     published: published != null ? published.toFixed(3) : tr("not reported"),
@@ -1215,6 +1224,19 @@ async function scenarioAnalysisIntent(text) {
     params: { view, category, genes: genes.join(", "), p: text.match(/(?:\bp|阈值)\s*[=：:<]\s*([.\d]+)/i)?.[1] || "0.05", k: text.match(/(?:\bk|簇数)\s*[=：:]?\s*(\d+)/i)?.[1] || "", contrast: text.match(/(\d+)\s*(?:vs\.?|对比)\s*(\d+)/i)?.[0] || "" },
   });
   openJobTab(job);
+  let inlinePlot;
+  if (/kaplan|cox|survival/i.test(tool) && typeof kmSurvivalChart === "function") {
+    inlinePlot = kmSurvivalChart(cohort, tool, { lps: "3.42", p: "3.8e-4", hr: "2.18" });
+  } else if (/volcano/i.test(tool)) {
+    inlinePlot = volcano({ width: 580, height: 265, labels: 8 });
+  } else if (/go|gsea|kegg|pathway/i.test(tool)) {
+    inlinePlot = goTable();
+  } else if (typeof multiOmicsHeatmapChart === "function") {
+    inlinePlot = multiOmicsHeatmapChart(cohort, genes.join(", ") || "ESR1, GREB1, TP53, ERBB2");
+  }
+  if (inlinePlot) {
+    inlineArtifact(turn, `${tr(tool)} · ${cohort}`, `${view} · ${tr(category)} · ${job.id}`, inlinePlot, () => openJobTab(job));
+  }
   await say(turn, tr("Job {id} is running. Its log and three artifacts are on the job page; the parameters are the ones you would submit on the live portal.", { id: job.id }));
   followups(turn, [
     [tr("Open the job"), null, () => openJobTab(job)],
@@ -1259,12 +1281,13 @@ async function scenarioResourcesIntent(text) {
   resourceFilter = query;
   openView("resources");
   const rows = window.LINKS.filter((link) => [link.gene, link.id].some(value => value.toLowerCase().includes(query.toLowerCase())));
-  const table = el(`<table class="mini-table"><thead><tr><th>${tr("Gene")}</th><th>${tr("Source")}</th><th>${tr("Identifier")}</th><th>${tr("Kind")}</th></tr></thead><tbody></tbody></table>`);
-  rows.forEach((link) => $("tbody", table).append(el(`<tr><td><code>${link.gene}</code></td><td>${link.source}</td><td><code>${link.id}</code></td><td>${tr(link.note)}</td></tr>`)));
+  const table = el(`<table class="mini-table"><thead><tr><th>${tr("Gene")}</th><th>${tr("Source")}</th><th>${tr("Identifier")}</th><th>${state.lang === "zh" ? "互作伙伴 / 所属通路" : "Interaction / Pathway"}</th></tr></thead><tbody></tbody></table>`);
+  rows.forEach((link) => $("tbody", table).append(el(`<tr><td><code>${link.gene}</code></td><td><b>${link.source}</b></td><td><code>${link.id}</code></td><td>${escapeHtml(link.partner || tr(link.note))}</td></tr>`)));
   inlineArtifact(turn, tr("Mappings for {gene}", { gene: query }), tr("{n} entries", { n: rows.length }), table, () => openView("resources"));
   await say(turn, rows.length
     ? tr("{gene} has {n} entries here. The Resources tab is filtered to the same query.", { gene: query, n: rows.length })
     : tr("No mapping for {gene} in the shipped files.", { gene: query }));
+  followups(turn, [], "string_net");
 }
 
 async function scenarioListIntent() {

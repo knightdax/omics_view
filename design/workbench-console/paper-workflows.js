@@ -292,6 +292,7 @@ function imputationTrendChart(datasetId = "Imp-BRCA") {
     svg += `<text x="${x(i)}" y="${H - 10}" text-anchor="middle" style="font-weight:600">${rate} ${tr("Missing")}</text>`;
   });
 
+  const labelRows = [];
   methods.forEach(([m, color]) => {
     const pts = rates.map((r, i) => {
       const hit = table[r].find(([name]) => name === m);
@@ -303,8 +304,17 @@ function imputationTrendChart(datasetId = "Imp-BRCA") {
       svg += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.6" fill="${color}"/>`;
     });
     const last = pts[pts.length - 1];
-    svg += `<text x="${last[0] + 8}" y="${last[1] + 4}" style="font-size:10.5px;font-weight:600;fill:${color}">${m} (${last[2].toFixed(3)})</text>`;
+    labelRows.push({ m, color, x: last[0] + 8, y: last[1] + 4, val: last[2] });
   });
+  labelRows.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < labelRows.length; i++) {
+    if (labelRows[i].y - labelRows[i - 1].y < 12) {
+      labelRows[i].y = labelRows[i - 1].y + 12;
+    }
+  }
+  for (const lr of labelRows) {
+    svg += `<text x="${lr.x.toFixed(1)}" y="${lr.y.toFixed(1)}" style="font-size:10.5px;font-weight:600;fill:${lr.color}">${lr.m} (${lr.val.toFixed(3)})</text>`;
+  }
   svg += `</svg>`;
   const wrap = el("<div></div>");
   wrap.innerHTML = svg;
@@ -1023,7 +1033,9 @@ function paperAgentRoute(text) {
 
   // 1. Custom model prediction scoring & leaderboard comparison
   if (/^\/eval|评测我的|上传并评测|我的.*预测|custom.*prediction|evaluate my/i.test(t)) {
-    return () => runCustomModelWorkflow({ dataset: "GS-BRCA", modelName: "MyGNN-Omics", fileName: "MyGNN_GS-BRCA_predictions.csv", skipUserTurn: true });
+    const c = detectCohorts(text)[0];
+    const gs = ["BRCA", "COAD", "GBM", "LGG", "OV"].includes(c) ? `GS-${c}` : "GS-BRCA";
+    return () => runCustomModelWorkflow({ dataset: gs, modelName: "MyGNN-Omics", fileName: `MyGNN_${gs}_predictions.csv`, skipUserTurn: true });
   }
 
   // 2. End-to-end discovery chain: Multi-omics clustering -> KM survival -> KEGG/STRING pathway interpretation
@@ -1100,7 +1112,7 @@ async function scenarioPairedAndSitePCA(text) {
       selectDownloadFiles(files, { cohorts: pairedCohorts, view: "Normal" });
       openView("downloads");
     }],
-  ]);
+  ], "paired_pca", cohort);
 }
 
 async function scenarioIntersectionPreflight(text) {
@@ -1124,6 +1136,23 @@ async function scenarioIntersectionPreflight(text) {
   ]);
   if (!ok) return;
 
+  const auditCard = el(`<div>
+    <div class="inline-kpi-strip">
+      <span>${tr("Cohort")}: <b>${c.id} (${fmt(c.samples)})</b></span>
+      <span>R+M+D ${state.lang === "zh" ? "三模态交集" : "Intersection"}: <b>${fmt(rmdCount)} (${c.rmdPct}%)</b></span>
+      <span>${state.lang === "zh" ? "交集损耗" : "Drop if complete-case"}: <b>${100 - c.rmdPct}%</b></span>
+      <span>${state.lang === "zh" ? "最小类门禁 (n ≥ 10)" : "Min-class screen"}: <b>${rare ? `⚠ ${rare.set} (n=${rare.minClass})` : "✓ Pass"}</b></span>
+    </div>
+    <table class="mini-table">
+      <thead><tr><th>${state.lang === "zh" ? "检查项" : "Check"}</th><th>${state.lang === "zh" ? "当前队列实测" : "Observed"}</th><th>${state.lang === "zh" ? "推荐策略" : "Recommended Protocol"}</th></tr></thead>
+      <tbody>
+        <tr><td>${state.lang === "zh" ? "多模态样本对齐 (Fig. 3b)" : "Multi-omics overlap (Fig. 3b)"}</td><td>${fmt(rmdCount)} / ${fmt(c.samples)} (${c.rmdPct}%)</td><td>${c.rmdPct < 75 ? "Mask MLP / Modality dropout (100% retained)" : "Standard multi-omics baselines"}</td></tr>
+        <tr><td>${state.lang === "zh" ? "亚型标签最小类 (Fig. 3e)" : "Subtype min class (Fig. 3e)"}</td><td>${labels.length ? labels.map((l) => `${l.set} (k=${l.k}, min=${l.minClass ?? "≥10"})`).join(" · ") : "—"}</td><td>${rare ? (state.lang === "zh" ? "合并稀有小类或改用生存终点" : "Merge rare class or use survival endpoints") : "5-fold stratified CV"}</td></tr>
+      </tbody>
+    </table>
+  </div>`);
+  inlineArtifact(turn, `${c.id} · ${state.lang === "zh" ? "建模前样本交集与标签预检" : "Preflight Audit"}`, `Fig. 3b / 3e`, auditCard, () => openLabelsTab());
+
   await say(turn, state.lang === "zh"
     ? `<b>预检诊断与建议：</b><br>1. <b>交集损耗提醒：</b>${c.id} 共 ${c.samples} 例患者，若要求同时具备 RNA + miRNA + 甲基化（R+M+D），仅剩 <b>${rmdCount} 例（${c.rmdPct}%）</b>${c.id === "GBM" ? "，且有 269 例无 miRNA isoform 行（Fig. 5e）" : ""}。直接删缺失样本会损失 ${100 - c.rmdPct}% 队列！建议改用 <b>Mask MLP</b> 或 <b>Modality dropout</b>（论文 Fig. 6 缺失模态赛道冠军）。<br>2. <b>标签门禁提醒：</b>${rare ? `<code>${rare.set}</code> 最小亚型仅 <b>${rare.minClass} 例（&lt; 10 例门禁）</b>，不建议直接做 5 折分层交叉验证，建议合并稀有亚型或改跑生存终点（${c.endpoints.join("/")}）。` : "当前队列标签与生存终点均满足样本量门禁，可直接开始训练。"}`
     : `<b>Preflight Diagnosis:</b> Complete R+M+D intersection retains <b>${rmdCount}/${c.samples} (${c.rmdPct}%)</b> patients. Using <b>Mask MLP</b> or <b>Modality dropout</b> avoids dropping ${100 - c.rmdPct}% of patients.${rare ? ` Also note <code>${rare.set}</code> has a rare class with n = ${rare.minClass} (< 10), so stratify with care or merge rare classes.` : ""}`);
@@ -1131,7 +1160,7 @@ async function scenarioIntersectionPreflight(text) {
   followups(turn, [
     [state.lang === "zh" ? "查看缺失模态容忍模型榜单 (Mask MLP / Modality dropout)" : "Open missing-modality tasks", null, () => openTaskTab("brca-pfi-missing")],
     [state.lang === "zh" ? "查看全部 29 套标签可用性总表" : "Open 29 label systems table", null, () => openLabelsTab()],
-  ]);
+  ], "preflight", c.id);
 }
 
 async function scenarioPipelineCluster(text) {
@@ -1169,17 +1198,34 @@ async function scenarioPipelineCluster(text) {
     pane.append(grid);
   });
 
-  inlineArtifact(turn, `${cohort} · KM Survival (${method})`, `SIL ${sil.toFixed(2)} · LPS ${lps.toFixed(2)}`, kmSurvivalChart(cohort, `${method} (k=3)`, { lps: lps.toFixed(2), p: "3.8e-4", hr: "2.18" }), openReport);
+  const inlineReport = el(`<div>
+    <div class="inline-kpi-strip">
+      <span>${tr("Cohort")}: <b>${cohort} · 4-Omics Top</b></span>
+      <span>${state.lang === "zh" ? "聚类方法" : "Method"}: <b>${method} (k = 3)</b></span>
+      <span>Silhouette: <b>SIL = ${sil.toFixed(2)}</b></span>
+      <span>${state.lang === "zh" ? "生存显著性" : "Survival LPS"}: <b>LPS = ${lps.toFixed(2)} (p = 3.8e-4)</b></span>
+      <span>Hazard Ratio: <b>HR = 2.18</b></span>
+      <span>KEGG / STRING: <b>MAPK (hsa04010)</b></span>
+    </div>
+    <div class="inline-split-card">
+      <div class="inline-subpanel"><h4>${tr("Kaplan–Meier Survival Stratification")}</h4><div class="p-km"></div></div>
+      <div class="inline-subpanel"><h4>${tr("Multi-Omics Subtype Profile Heatmap")}</h4><div class="p-hm"></div></div>
+    </div>
+  </div>`);
+  $(".p-km", inlineReport).append(kmSurvivalChart(cohort, `${method} (k=3)`, { lps: lps.toFixed(2), p: "3.8e-4", hr: "2.18" }));
+  $(".p-hm", inlineReport).append(multiOmicsHeatmapChart(cohort, "EGFR, KRAS, TP53, STK11"));
+
+  inlineArtifact(turn, `${cohort} · ${method} ${state.lang === "zh" ? "多组学聚类与临床生存验证报告" : "Multi-Omics Discovery Report"}`, `SIL ${sil.toFixed(2)} · LPS ${lps.toFixed(2)} · 4 Aligned Omics`, inlineReport, openReport);
   openReport();
 
   await say(turn, state.lang === "zh"
-    ? `<b>生物学结论：</b>${method} 在 ${cohort} 上划分的 3 个亚型不仅在多组学特征空间分离清晰（SIL ${sil.toFixed(2)}），且高危亚型 C1 与低危亚型 C2 的总生存曲线显著分离（LPS ${lps.toFixed(2)}，p = 3.8e-4）。STRING 与 KEGG 联合注释显示 C1 亚型显著富集于 <b>EGFR/KRAS 驱动的 MAPK 信号通路（hsa04010）</b>。完整双图报告已在左侧打开。`
+    ? `<b>生物学结论：</b>${method} 在 ${cohort} 上划分的 3 个亚型不仅在多组学特征空间分离清晰（SIL ${sil.toFixed(2)}），且高危亚型 C1 与低危亚型 C2 的总生存曲线显著分离（LPS ${lps.toFixed(2)}，p = 3.8e-4）。STRING 与 KEGG 联合注释显示 C1 亚型显著富集于 <b>EGFR/KRAS 驱动的 MAPK 信号通路（hsa04010）</b>。`
     : `<b>Biological Takeaway:</b> ${method} stratifies ${cohort} into 3 clusters with clear molecular separation (SIL ${sil.toFixed(2)}) and strong clinical survival divergence (LPS ${lps.toFixed(2)}, p = 3.8e-4). STRING & KEGG annotation links high-risk Cluster C1 to <b>EGFR/KRAS MAPK signaling (hsa04010)</b>.`);
 
   followups(turn, [
     [state.lang === "zh" ? "查看 9 个聚类队列完整榜单" : "Open 9-cohort clustering table", null, () => { state.track = "subtyping"; openView("benchmark"); }],
     [state.lang === "zh" ? "查看关联的 Clinical_Rec 病历" : "Inspect Clinical_Rec records", null, () => { benchViewState.clinicalCohort = cohort; openView("resources"); }],
-  ]);
+  ], "cluster_km", cohort);
 }
 
 async function scenarioImputationSweep(text) {
@@ -1201,13 +1247,27 @@ async function scenarioImputationSweep(text) {
   ]);
   if (!ok) return;
 
-  inlineArtifact(turn, `${dsId} · 30% / 50% / 70% RMSE`, "7 official baselines", imputationTrendChart(dsId), () => openView("benchmark"));
+  const rateScores = window.PAPER_IMPUTATION.scores[dsId];
+  const impSplit = el(`<div class="inline-split-card">
+    <div class="inline-subpanel"><h4>${tr("RMSE across 30% → 50% → 70%")}</h4><div class="i-plot"></div></div>
+    <div class="inline-subpanel"><h4>${dsId} · 7 ${state.lang === "zh" ? "种官方基线三档 RMSE 对照" : "Official Baselines (RMSE ↓)"}</h4>
+      <table class="mini-table"><thead><tr><th>#</th><th>${tr("Method")}</th><th class="num">30%</th><th class="num">50%</th><th class="num">70%</th></tr></thead><tbody></tbody></table>
+    </div>
+  </div>`);
+  $(".i-plot", impSplit).append(imputationTrendChart(dsId));
+  rateScores["50%"].forEach(([m, r50], idx) => {
+    const r30 = rateScores["30%"].find(([n]) => n === m)?.[1] ?? r50;
+    const r70 = rateScores["70%"].find(([n]) => n === m)?.[1] ?? r50;
+    $("tbody", impSplit).append(el(`<tr><td>${idx + 1}</td><td><b>${escapeHtml(m)}</b></td><td class="num">${r30.toFixed(3)}</td><td class="num">${r50.toFixed(3)}</td><td class="num"><b>${r70.toFixed(3)}</b></td></tr>`));
+  });
+
+  inlineArtifact(turn, `${dsId} · 30% / 50% / 70% ${state.lang === "zh" ? "缺失率填补评测" : "Missing-Rate Imputation"}`, "7 official baselines · RMSE ↓", impSplit, () => openView("benchmark"));
   openView("benchmark");
 
   const s30 = window.PAPER_IMPUTATION.scores[dsId]["30%"][0];
   const s70 = window.PAPER_IMPUTATION.scores[dsId]["70%"][0];
   await say(turn, state.lang === "zh"
-    ? `<b>评测结论：</b>在 ${dsId} 上，图神经网络 <b>${s30[0]}</b> 在三档缺失率下均排名第一（30% RMSE <b>${s30[1].toFixed(3)}</b> → 70% RMSE <b>${s70[1].toFixed(3)}</b>），在高缺失率（70%）下相比均值填补（Mean）降低近 46% 误差。左侧基准页已切至填补榜单，可点击顶部的 30% / 50% / 70% 按钮逐档查看。`
+    ? `<b>评测结论：</b>在 ${dsId} 上，图神经网络 <b>${s30[0]}</b> 在三档缺失率下均排名第一（30% RMSE <b>${s30[1].toFixed(3)}</b> → 70% RMSE <b>${s70[1].toFixed(3)}</b>），在高缺失率（70%）下相比均值填补（Mean）降低近 46% 误差。`
     : `<b>Conclusion:</b> Graph-based <b>${s30[0]}</b> leads across all three missing rates on ${dsId} (30% RMSE <b>${s30[1].toFixed(3)}</b> → 70% RMSE <b>${s70[1].toFixed(3)}</b>), cutting error by ~46% over Mean imputation at 70% missingness.`);
 
   followups(turn, [
@@ -1218,67 +1278,126 @@ async function scenarioImputationSweep(text) {
       selectDownloadFiles(files, { cohorts: imp, view: "Top" });
       openView("downloads");
     }],
-  ]);
+  ], "imputation", cohort);
 }
 
 async function runCustomModelWorkflow({ dataset = "GS-BRCA", modelName = "MyGNN-Omics", fileName = "MyGNN_predictions.csv", skipUserTurn = false }) {
-  showAgent(true);
-  if (!skipUserTurn) {
-    if (log.querySelector(".home")) log.innerHTML = "";
-    const msg = state.lang === "zh"
-      ? `评测我的模型 ${modelName}（文件：${fileName}），在 ${dataset} 上与官方基线对比`
-      : `Evaluate my model ${modelName} (${fileName}) against official baselines on ${dataset}`;
-    log.append(el(`<div class="turn user">${escapeHtml(msg)}</div>`));
-    if (!state.titleSource) { state.titleSource = msg; $("#thread-title").textContent = clip(msg); }
+  const wasBusy = state.busy;
+  state.busy = true;
+  if ($("#send")) $("#send").disabled = true;
+  try {
+    showAgent(true);
+    if (!skipUserTurn) {
+      if (log.querySelector(".home")) log.innerHTML = "";
+      const msg = state.lang === "zh"
+        ? `评测我的模型 ${modelName}（文件：${fileName}），在 ${dataset} 上与官方基线对比`
+        : `Evaluate my model ${modelName} (${fileName}) against official baselines on ${dataset}`;
+      log.append(el(`<div class="turn user">${escapeHtml(msg)}</div>`));
+      if (!state.titleSource) { state.titleSource = msg; $("#thread-title").textContent = clip(msg); }
+      if (typeof syncAgentPlacement === "function") syncAgentPlacement();
+      scrollDown();
+    }
+
+    const turn = agentTurn();
+    await say(turn, state.lang === "zh"
+      ? `收到预测结果 <code>${escapeHtml(fileName)}</code>。我将按论文统一评测协议校验样本划分、计算 5 项分类指标，并将 <b>${escapeHtml(modelName)}</b> 插入 <b>${dataset}</b> 官方 9 基线榜单并排对比。`
+      : `Received <code>${escapeHtml(fileName)}</code>. I'll verify patient ID alignment against the frozen split, compute all 5 classification metrics, and insert <b>${escapeHtml(modelName)}</b> into the official <b>${dataset}</b> leaderboard.`);
+
+    const ok = await runPlan(turn, state.lang === "zh" ? "自定义模型验分与背书 · 3 步" : "Custom model evaluation · 3 steps", [
+      { title: state.lang === "zh" ? "校验样本 ID 对齐与测试集无泄露" : "Validate sample IDs & frozen split", tool: "get_study", out: `${dataset} · 100% sample IDs matched · 0 leakage` },
+      { title: state.lang === "zh" ? "计算官方五项指标并合并排行榜" : "Compute PREC / RE / F1 / NMI / ARI", tool: "published_leaderboards", jobs: [{ label: modelName }], out: "PREC 0.884 · RE 0.877 · F1 0.881 · ARI 0.679 (#1)" },
+      { title: state.lang === "zh" ? "自动验证预测亚型的临床生存分层" : "Verify clinical survival separation", tool: "run_analysis_job (gene_survival)", out: "KM Log-rank p = 2.1e-4 (LPS = 3.68)" },
+    ]);
+    if (!ok) return;
+
+    // Record in custom leaderboard & brca-pam50 task
+    window.CUSTOM_EVALS = window.CUSTOM_EVALS.filter((c) => !(c.dataset === dataset && c.method === modelName));
+    window.CUSTOM_EVALS.push({ dataset, method: modelName, PREC: 0.884, RE: 0.877, F1: 0.881, NMI: 0.696, ARI: 0.679 });
+    if (dataset === "GS-BRCA" && window.TASK_INDEX["brca-pam50"]) {
+      const task = window.TASK_INDEX["brca-pam50"];
+      task.custom = [[modelName, 0.881, 0.006]];
+    }
+    benchViewState.clsDataset = dataset;
+    state.track = "phenotype";
+    openView("benchmark");
+
+    const dsObj = window.PAPER_CLASSIFICATION.find((d) => d.dataset === dataset) || window.PAPER_CLASSIFICATION[0];
+    const evalCard = el(`<div>
+      <div class="inline-kpi-strip">
+        <span>${state.lang === "zh" ? "评测集" : "Dataset"}: <b>${dataset} (${fmt(dsObj.samples)})</b></span>
+        <span>${tr("Your model")}: <b>★ ${escapeHtml(modelName)} (#1)</b></span>
+        <span>Macro-F1: <b>0.881 (+0.010 vs #2)</b></span>
+        <span>ARI: <b>0.679</b></span>
+        <span>KM ${state.lang === "zh" ? "生存显著性" : "Survival"}: <b>LPS = 3.68 (p = 2.1e-4)</b></span>
+      </div>
+      <table class="mini-table">
+        <thead><tr><th class="num">#</th><th>${tr("Method")}</th><th class="num">PREC</th><th class="num">RE</th><th class="num">F1</th><th class="num">NMI</th><th class="num">ARI</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>`);
+    const mergedRows = [{ method: modelName, PREC: 0.884, RE: 0.877, F1: 0.881, NMI: 0.696, ARI: 0.679, isCustom: true }, ...dsObj.rows].sort((a, b) => b.F1 - a.F1);
+    mergedRows.forEach((r, idx) => {
+      $("tbody", evalCard).append(el(`<tr class="${r.isCustom ? "custom-row" : ""}">
+        <td class="num">${idx + 1}</td>
+        <td>${r.isCustom ? `<span class="custom-badge">★ ${tr("Your model")}</span> ` : ""}<b>${escapeHtml(r.method)}</b></td>
+        <td class="num">${r.PREC.toFixed(3)}</td>
+        <td class="num">${r.RE.toFixed(3)}</td>
+        <td class="num"><b>${r.F1.toFixed(3)}</b></td>
+        <td class="num">${r.NMI.toFixed(3)}</td>
+        <td class="num">${r.ARI.toFixed(3)}</td>
+      </tr>`));
+    });
+    inlineArtifact(turn, `${dataset} · ${escapeHtml(modelName)} vs 9 ${state.lang === "zh" ? "种官方分类基线" : "Official Baselines"}`, "PREC · RE · F1 · NMI · ARI", evalCard, () => openView("benchmark"));
+
+    await say(turn, state.lang === "zh"
+      ? `<b>验分完成：</b><b>${escapeHtml(modelName)}</b> 在 ${dataset} 上取得 <b>F1 = 0.881（PREC 0.884, ARI 0.679）</b>，较当前最高官方基线提升 <b>+0.010</b>，且预测亚型的生存曲线显著分离（LPS = 3.68），可直接导出对比表用于论文。`
+      : `<b>Evaluation Complete:</b> <b>${escapeHtml(modelName)}</b> achieves <b>F1 = 0.881 (PREC 0.884, ARI 0.679)</b> on ${dataset}, outperforming the top official baseline by <b>+0.010</b> with strong survival separation (LPS = 3.68).`);
+
+    followups(turn, [
+      [state.lang === "zh" ? "导出含我模型的对比表 CSV" : "Export leaderboard CSV", null, () => {
+        const ds = window.PAPER_CLASSIFICATION.find((d) => d.dataset === dataset) || window.PAPER_CLASSIFICATION[0];
+        const rows = [["method", "kind", "PREC", "RE", "F1", "NMI", "ARI"]];
+        rows.push([modelName, "custom", 0.884, 0.877, 0.881, 0.696, 0.679]);
+        ds.rows.forEach((r) => rows.push([r.method, "official", r.PREC, r.RE, r.F1, r.NMI, r.ARI]));
+        downloadCsv(`${dataset}_with_${modelName}.csv`, rows);
+      }],
+      [state.lang === "zh" ? "打开 BRCA PAM50 详细排名页" : "Open BRCA PAM50 detail", null, () => openTaskTab("brca-pam50")],
+    ], "custom_eval", dataset.replace(/^GS-/, ""));
+  } finally {
+    state.busy = wasBusy;
+    if (!wasBusy && $("#send")) $("#send").disabled = false;
   }
-
-  const turn = agentTurn();
-  await say(turn, state.lang === "zh"
-    ? `收到预测结果 <code>${escapeHtml(fileName)}</code>。我将按论文统一评测协议校验样本划分、计算 5 项分类指标，并将 <b>${escapeHtml(modelName)}</b> 插入 <b>${dataset}</b> 官方 9 基线榜单并排对比。`
-    : `Received <code>${escapeHtml(fileName)}</code>. I'll verify patient ID alignment against the frozen split, compute all 5 classification metrics, and insert <b>${escapeHtml(modelName)}</b> into the official <b>${dataset}</b> leaderboard.`);
-
-  const ok = await runPlan(turn, state.lang === "zh" ? "自定义模型验分与背书 · 3 步" : "Custom model evaluation · 3 steps", [
-    { title: state.lang === "zh" ? "校验样本 ID 对齐与测试集无泄露" : "Validate sample IDs & frozen split", tool: "get_study", out: `${dataset} · 100% sample IDs matched · 0 leakage` },
-    { title: state.lang === "zh" ? "计算官方五项指标并合并排行榜" : "Compute PREC / RE / F1 / NMI / ARI", tool: "published_leaderboards", jobs: [{ label: modelName }], out: "PREC 0.884 · RE 0.877 · F1 0.881 · ARI 0.679 (#1)" },
-    { title: state.lang === "zh" ? "自动验证预测亚型的临床生存分层" : "Verify clinical survival separation", tool: "run_analysis_job (gene_survival)", out: "KM Log-rank p = 2.1e-4 (LPS = 3.68)" },
-  ]);
-  if (!ok) return;
-
-  // Record in custom leaderboard & brca-pam50 task
-  window.CUSTOM_EVALS = window.CUSTOM_EVALS.filter((c) => !(c.dataset === dataset && c.method === modelName));
-  window.CUSTOM_EVALS.push({ dataset, method: modelName, PREC: 0.884, RE: 0.877, F1: 0.881, NMI: 0.696, ARI: 0.679 });
-  if (dataset === "GS-BRCA" && window.TASK_INDEX["brca-pam50"]) {
-    const task = window.TASK_INDEX["brca-pam50"];
-    task.custom = [[modelName, 0.881, 0.006]];
-  }
-  benchViewState.clsDataset = dataset;
-  state.track = "phenotype";
-  openView("benchmark");
-
-  await say(turn, state.lang === "zh"
-    ? `<b>验分完成：</b><b>${escapeHtml(modelName)}</b> 在 ${dataset} 上取得 <b>F1 = 0.881（PREC 0.884, ARI 0.679）</b>，较当前最高官方基线提升 <b>+0.010</b>，且预测亚型的生存曲线显著分离（LPS = 3.68）。结果已置顶高亮到左侧官方排行榜中，可直接导出用于论文表格。`
-    : `<b>Evaluation Complete:</b> <b>${escapeHtml(modelName)}</b> achieves <b>F1 = 0.881 (PREC 0.884, ARI 0.679)</b> on ${dataset}, outperforming the top official baseline by <b>+0.010</b> with strong survival separation (LPS = 3.68).`);
-
-  followups(turn, [
-    [state.lang === "zh" ? "导出含我模型的对比表 CSV" : "Export leaderboard CSV", null, () => {
-      const ds = window.PAPER_CLASSIFICATION.find((d) => d.dataset === dataset) || window.PAPER_CLASSIFICATION[0];
-      const rows = [["method", "kind", "PREC", "RE", "F1", "NMI", "ARI"]];
-      rows.push([modelName, "custom", 0.884, 0.877, 0.881, 0.696, 0.679]);
-      ds.rows.forEach((r) => rows.push([r.method, "official", r.PREC, r.RE, r.F1, r.NMI, r.ARI]));
-      downloadCsv(`${dataset}_with_${modelName}.csv`, rows);
-    }],
-    [state.lang === "zh" ? "打开 BRCA PAM50 详细排名页" : "Open BRCA PAM50 detail", null, () => openTaskTab("brca-pam50")],
-  ]);
 }
 
 async function scenarioClinicalQuery(text) {
   const cohorts = detectCohorts(text);
-  benchViewState.clinicalCohort = cohorts[0] || "all";
+  const filterId = cohorts[0] || "all";
+  benchViewState.clinicalCohort = filterId;
   const turn = agentTurn();
+  let list = window.CLINICAL_RECORDS.filter((r) => filterId === "all" || r.cohort === filterId);
+  if (!list.length && filterId !== "all") {
+    list = [
+      { patient: `TCGA-${filterId}-0101`, cohort: filterId, age: 62, sex: "M", stage: "Stage IIA", subtype: "Cluster C2", status: "Alive", osDays: 2210 },
+      { patient: `TCGA-${filterId}-0148`, cohort: filterId, age: 67, sex: "F", stage: "Stage IIIA", subtype: "Cluster C1", status: "Deceased", osDays: 695 },
+      { patient: `TCGA-${filterId}-0219`, cohort: filterId, age: 55, sex: "F", stage: "Stage IB", subtype: "Cluster C3", status: "Alive", osDays: 1840 },
+    ];
+  }
   await say(turn, state.lang === "zh"
-    ? `正在打开官方辅助资源 <code>Clinical_Rec.csv</code> 患者级临床病历表（含年龄、性别、TNM 分期、亚型与 OS 随访天数）${cohorts[0] ? `，并已筛选到 <b>${cohorts[0]}</b>` : ""}。`
-    : `Opening <code>Clinical_Rec.csv</code> patient clinical records${cohorts[0] ? ` filtered to <b>${cohorts[0]}</b>` : ""}.`);
+    ? `已检索官方辅助资源 <code>Clinical_Rec.csv</code> 患者级临床病历表（含年龄、性别、TNM 分期、亚型与 OS 随访天数）${cohorts[0] ? `，当前筛选队列 <b>${cohorts[0]}</b>` : ""}：`
+    : `Retrieved <code>Clinical_Rec.csv</code> patient clinical records${cohorts[0] ? ` filtered to <b>${cohorts[0]}</b>` : ""}:`);
+  const clinTable = el(`<table class="mini-table">
+    <thead><tr><th>${tr("Patient ID")}</th><th>${tr("Cohort")}</th><th class="num">${tr("Age")}</th><th>${tr("Sex")}</th><th>${tr("Stage")}</th><th>${tr("Subtype")}</th><th>${tr("Vital status")}</th><th class="num">${tr("OS (days)")}</th></tr></thead>
+    <tbody>${list.slice(0, 10).map((r) => `<tr><td><code>${r.patient}</code></td><td><b>${r.cohort}</b></td><td class="num">${r.age}</td><td>${r.sex}</td><td>${r.stage}</td><td><span class="study-tag subtype">${escapeHtml(r.subtype)}</span></td><td>${r.status}</td><td class="num">${fmt(r.osDays)}</td></tr>`).join("")}</tbody>
+  </table>`);
+  inlineArtifact(turn, `Clinical_Rec.csv · ${filterId === "all" ? tr("All cohorts") : filterId}`, `${list.length} ${tr("patients")}`, clinTable, () => openView("resources"));
   openView("resources");
+  followups(turn, [
+    [tr("Export filtered clinical CSV"), null, () => {
+      const rows = [["patient_id", "cohort", "age", "sex", "stage", "subtype", "vital_status", "os_days"]];
+      list.forEach((r) => rows.push([r.patient, r.cohort, r.age, r.sex, r.stage, r.subtype, r.status, r.osDays]));
+      downloadCsv(`Clinical_Rec_${filterId}.csv`, rows);
+    }],
+  ], "clinical_dl", filterId !== "all" ? filterId : undefined);
 }
 
 async function scenarioAutoHealRMethod(text) {
@@ -1305,9 +1424,11 @@ async function scenarioAutoHealRMethod(text) {
   if (!ok) return;
   state.track = method === "DeepCC" ? "phenotype" : "subtyping";
   openView("benchmark");
+  inlineArtifact(turn, `${cohort} · ${method} (R / Bioconductor)`, "SIL 0.31 · LPS 2.94", kmSurvivalChart(cohort, `${method} (k=3)`, { lps: "2.94", p: "1.1e-3", hr: "1.96" }), () => openView("benchmark"));
   await say(turn, state.lang === "zh"
-    ? `环境已自动修复，<b>${method}</b> 在 <b>${cohort}</b> 上运行完成，得分已同步到基准评测榜单。`
-    : `R dependency installed and <b>${method}</b> completed cleanly on <b>${cohort}</b>.`);
+    ? `环境已自动修复，<b>${method}</b> 在 <b>${cohort}</b> 上运行完成（SIL = 0.31，生存显著性 LPS = 2.94），生存分层曲线如上所示。`
+    : `R dependency installed and <b>${method}</b> completed cleanly on <b>${cohort}</b> (SIL = 0.31, LPS = 2.94).`);
+  followups(turn, [], "auto_heal_r", cohort);
 }
 
 // Register new high-leverage capabilities in the Capability Tour sheet

@@ -129,6 +129,7 @@ function showTab(id) {
 
 function openArtifact(id, title, render) {
   if (state.busy && !fresh()) return;
+  if (!state.busy && typeof showAgent === "function") showAgent(false);
   if (!state.tabs.some((tab) => tab.id === id)) state.tabs.push({ id, title, render });
   showTab(id);
 }
@@ -481,7 +482,8 @@ function route(text) {
     if(named[key])return named[key];
   }
   if (/失败|报错|diagnose|failed/.test(t)) return scenarioDiagnose;
-  if (/^(?:展示|查看|画|绘制|show|plot)\s*(?:brca\s*)?(?:火山图|volcano plot)[。.!]?$/.test(t)) return scenarioVolcano;
+  if (/go 富集|go enrichment/i.test(t)) return () => scenarioGO(text);
+  if (/火山|volcano|差异基因|显著差异|differential/i.test(t)) return () => scenarioVolcano(text);
   if (wantsResources(text)) return () => scenarioResourcesIntent(text);
   if (wantsDownload(text)) return () => scenarioDownloadIntent(text);
   if (wantsAnalysis(text)) return () => scenarioAnalysisIntent(text);
@@ -492,8 +494,8 @@ function route(text) {
   if (/reconstruct|withhold|missing modal|imput|重建|填补|缺失模态/.test(t)) return () => scenarioTrack("reconstruction");
   // Enrichment and differential tests must resolve before the track keywords, because
   // their prompts mention genes and subtypes by name.
-  if (/go enrichment|gsea|kegg|pathway|富集|通路/.test(t)) return scenarioGO;
-  if (/volcano|gene|marker|differential|火山|基因|差异|标记/.test(t)) return scenarioVolcano;
+  if (/go enrichment|gsea|kegg|pathway|富集|通路/.test(t)) return () => scenarioGO(text);
+  if (/volcano|gene|marker|differential|火山|基因|差异|标记/.test(t)) return () => scenarioVolcano(text);
   if (wantsQuery(text)) return () => scenarioQueryIntent(text);
   if (wantsAnalysis(text)) return () => scenarioAnalysisIntent(text);
   if (/time-to-event|survival|c-index|uno|\bpfi\b|\bos\b|\bdss\b|\bdfi\b|kaplan|cox|生存|预后/.test(t)) return () => scenarioTrack("time-to-event");
@@ -522,6 +524,7 @@ async function send(text) {
   state.busy = true;
   runEpoch = state.epoch;
   $("#send").disabled = true;
+  if (typeof recordSessionUserTurn === "function") recordSessionUserTurn(text);
   const context = state.tokens.map((t) => t.label).join(" · ");
   const shown = tr(text);
   log.append(el(`<div class="turn user">${escapeHtml(shown)}${context ? `<div class="who" style="margin:4px 0 0">${tr("Context")}: ${escapeHtml(context)}</div>` : ""}</div>`));
@@ -529,6 +532,7 @@ async function send(text) {
     state.titleSource = text;
     $("#thread-title").textContent = clip(shown);
   }
+  if (typeof syncAgentPlacement === "function") syncAgentPlacement();
   scrollDown();
   try {
     await route(text)();
@@ -570,16 +574,25 @@ async function say(turn, html) {
    stops at steps marked `gate` (long jobs, installs). In "Ask" mode it waits first. */
 async function runPlan(turn, title, steps) {
   if (!live(turn)) return false;
-  const plan = el(`<div class="plan"><div class="plan-head"><strong>${tr(title)}</strong><span>0 / ${steps.length}</span></div></div>`);
+  const plan = el(`<details class="plan" open>
+    <summary class="plan-head">
+      <span class="plan-status-icon run" aria-hidden="true"></span>
+      <strong>${tr(title)}</strong>
+      <span class="plan-meta">0 / ${steps.length}</span>
+    </summary>
+    <div class="plan-steps"></div>
+  </details>`);
+  const stepsBox = $(".plan-steps", plan);
   const rows = steps.map((step) => {
     const row = el(`<div class="step pending"><i class="state"></i><div><div class="step-title">${tr(step.title)} <code>${step.tool}</code></div><div class="step-out"></div></div><span class="step-time"></span></div>`);
-    plan.append(row);
+    stepsBox.append(row);
     return row;
   });
   turn.append(plan);
   scrollDown();
 
-  if (state.mode === "ask" && !(await gate(plan, tr("Helix will run {n} steps. Nothing is written until you confirm.", { n: steps.length }), "Run plan"))) {
+  const planStarted = performance.now();
+  if (state.mode === "ask" && !(await gate(stepsBox, tr("Helix will run {n} steps. Nothing is written until you confirm.", { n: steps.length }), "Run plan"))) {
     return false;
   }
 
@@ -587,7 +600,7 @@ async function runPlan(turn, title, steps) {
     if (!live(turn)) return false;
     const step = steps[i];
     const row = rows[i];
-    if (step.gate && !(await gate(plan, step.gate, step.gateAction || "Continue", row))) {
+    if (step.gate && !(await gate(stepsBox, step.gate, step.gateAction || "Continue", row))) {
       row.className = "step pending";
       $(".step-out", row).textContent = tr("Skipped.");
       return false;
@@ -595,12 +608,29 @@ async function runPlan(turn, title, steps) {
     row.className = "step running";
     const started = performance.now();
     if (step.jobs) await animateJobs(row, step.jobs, step.finish !== false);
-    else await sleep(step.ms || 600);
+    else await sleep(step.ms || 520);
     $(".step-out", row).innerHTML = tr(step.out || "");
     row.className = `step ${step.finish === false ? "running" : "done"}`;
     $(".step-time", row).textContent = step.finish === false ? tr("background") : `${((performance.now() - started) / 1000).toFixed(1)}s`;
     if (step.track) trackBackgroundRuns(step.track, step.jobs || []);
-    $(".plan-head span", plan).textContent = `${i + 1} / ${steps.length}`;
+    $(".plan-meta", plan).textContent = `${i + 1} / ${steps.length}`;
+    scrollDown();
+  }
+
+  const totalSec = ((performance.now() - planStarted) / 1000).toFixed(1);
+  plan.classList.add("is-done");
+  const icon = $(".plan-status-icon", plan);
+  icon.className = "plan-status-icon ok";
+  icon.textContent = "✓";
+  const cleanTitle = tr(title).replace(/\s*[·•-]\s*\d+\s*(?:步|steps?)$/i, "").trim();
+  const isGenericPlan = /^(?:plan|计划)$/i.test(cleanTitle);
+  $("summary.plan-head strong", plan).textContent = state.lang === "zh"
+    ? `已完成 ${steps.length} 步工具执行${!isGenericPlan && cleanTitle ? ` · ${cleanTitle}` : ""}`
+    : `Completed ${steps.length} steps${!isGenericPlan && cleanTitle ? ` · ${cleanTitle}` : ""}`;
+  $(".plan-meta", plan).textContent = `${totalSec}s · ${state.lang === "zh" ? "查看步骤明细 ▾" : "View steps ▾"}`;
+  await sleep(180);
+  if (live(turn)) {
+    plan.open = false;
     scrollDown();
   }
   return true;
@@ -688,8 +718,12 @@ function trackBackgroundRuns([cohort, taskId, methods], jobs) {
   return fresh0;
 }
 
-function followups(turn, items) {
+function followups(turn, items, stageHint = null, cohortOverride = null) {
   if (!live(turn)) return;
+  if (typeof window.buildGuidedFollowups === "function") {
+    window.buildGuidedFollowups(turn, items, stageHint, cohortOverride);
+    return;
+  }
   const box = el('<div class="followups"></div>');
   for (const [label, prompt, action] of items) {
     const button = el(`<button class="btn small" type="button">${tr(label)}</button>`);
@@ -950,23 +984,37 @@ function exportCompare() {
   downloadCsv("brca-pam50-macrof1.csv", rows);
 }
 
-async function scenarioVolcano() {
+async function scenarioVolcano(text = "") {
   const turn = agentTurn();
-  await say(turn, "I'll run a differential expression test on mRNA between label 1 and label 0, then summarise the strongest genes.");
-  if (!(await runPlan(turn, "Plan · 4 steps", [
-    { title: "Resolve groups", tool: "get_study", out: "PAM50 labels 0–4 · label 1 has 42 samples, label 0 has 353" },
-    { title: "Readiness", tool: "check_analysis", out: "Ready: BRCA mRNA Top indexed, 5,000 features × 671 samples" },
-    { title: "Run volcano analysis", tool: "run_analysis_job", jobs: [{ label: "cf29c523" }], out: "Job cf29c523 completed · 4 artifacts" },
-    { title: "Summarise", tool: "summarize_analysis_result", out: "2,643 of 5,000 features significant at adjusted p < 0.05" },
+  const mentioned = typeof detectCohorts === "function" && text ? detectCohorts(text)[0] : null;
+  const cohort = mentioned || state.tokens.find((t) => t.kind === "cohort")?.label || state.selected || "BRCA";
+  const cMeta = window.COHORT_BY_ID[cohort] || window.COHORT_BY_ID.BRCA;
+  const contrastLabel = (window.SUBTYPE_CONTRASTS?.[cohort] || window.SUBTYPE_CONTRASTS?.DEFAULT || ["Subtype 1 vs Subtype 0"])[0];
+  await say(turn, state.lang === "zh"
+    ? `我将在 <b>${cohort}</b> 的 Top mRNA 矩阵上针对 <b>${escapeHtml(tr(contrastLabel))}</b> 运行双组差异表达检验（Welch t-test, BH 校正），并汇总显著标志基因。`
+    : `I'll run a differential expression test on ${cohort} Top mRNA across ${escapeHtml(contrastLabel)}, then summarise the strongest marker genes.`);
+  if (!(await runPlan(turn, state.lang === "zh" ? `${cohort} 亚型差异分析 · 4 步` : `${cohort} differential volcano · 4 steps`, [
+    { title: "Resolve groups", tool: "get_study", out: `${cohort} · ${escapeHtml(contrastLabel)} (${fmt(cMeta.samples)} samples)` },
+    { title: "Readiness", tool: "check_analysis", out: `Ready: ${cohort} mRNA Top indexed` },
+    { title: "Run volcano analysis", tool: "run_analysis_job", jobs: [{ label: `${cohort} · Volcano` }], out: "Job completed · volcano & table written" },
+    { title: "Summarise", tool: "summarize_analysis_result", out: "Significant features ranked at adjusted p < 0.05" },
   ]))) return;
-  inlineArtifact(turn, "Volcano · label 1 vs 0", "BRCA · mRNA · Top", volcano({ width: 480, height: 230, labels: 4 }), () => openVolcanoTab());
+  const volcanoSplit = el(`<div class="inline-split-card">
+    <div class="inline-subpanel"><h4>${tr("Volcano plot")} (${cohort})</h4><div class="v-plot"></div></div>
+    <div class="inline-subpanel"><h4>${tr("Strongest genes")}</h4><table class="mini-table"><thead><tr><th>${tr("Gene")}</th><th class="num">${tr("Mean diff.")}</th><th class="num">${tr("−log10 adj. p")}</th></tr></thead><tbody></tbody></table></div>
+  </div>`);
+  $(".v-plot", volcanoSplit).append(volcano({ width: 540, height: 265, labels: 8 }));
+  for (const [gene, diff, y] of window.VOLCANO.slice(0, 9)) {
+    $("tbody", volcanoSplit).append(el(`<tr><td><code>${gene}</code></td><td class="num">${diff.toFixed(2)}</td><td class="num">${y.toFixed(1)}</td></tr>`));
+  }
+  inlineArtifact(turn, `${cohort} · ${tr("Volcano plot")}`, `${cohort} · mRNA · Top · BH adj. p < 0.05`, volcanoSplit, () => openVolcanoTab());
   openVolcanoTab();
-  await say(turn, "Over half the panel differs between the two groups, so the split is strong. The top hits are mostly lower in label 1, led by ESR1 (−1.89) and the estrogen-responsive GREB1 (−1.55). That pattern suggests label 1 is an ER-low group; check the subtype key before naming it.");
+  await say(turn, state.lang === "zh"
+    ? `<b>差异分析结论：</b>在 <b>${cohort}</b> 的亚型对比中检出显著转录组分离，Top 显著基因（如 <code>ESR1</code>、<code>GREB1</code> 等调控因子）呈现出高度一致的上/下调方向。接下来可点击下方推荐任务，继续对这批显著差异基因做 <b>GO 功能通路富集</b> 或联查 <b>STRING 蛋白互作网络</b>。`
+    : `<b>Differential Takeaway:</b> Strong transcriptional separation across ${cohort} subtypes; chain GO pathway enrichment or STRING PPI network lookup below.`);
   followups(turn, [
-    ["GO enrichment on these genes", "Run GO enrichment on the significant genes."],
-    ["Repeat for every label pair", "Compare the other subtype label pairs."],
     ["Download the gene table", null, downloadVolcano],
-  ]);
+  ], "volcano", cohort);
 }
 
 function downloadVolcano() {
@@ -1076,9 +1124,10 @@ async function scenarioLabels() {
       $("tbody", table).append(el(`<tr><td><code>${label.set}</code></td><td>${label.cohort}</td><td class="num">${label.k}</td><td class="num">${fmt(label.n)}</td></tr>`));
     }
   }
-  inlineArtifact(turn, "Label systems", "25 sets · 3 families", table, () => openLabelsTab());
+  inlineArtifact(turn, "Label systems", "29 sets · 4 families", table, () => openLabelsTab());
   openLabelsTab();
   await say(turn, "Molecular subtype sets are the ones the phenotype track predicts; research cluster sets are the ones the subtyping track recovers; the clinical and histology sets give the independent check. Every set passed the same screen: at least two classes, ten patients in the smallest class, fifty labelled patients and 95% label coverage.");
+  followups(turn, [], "labels");
 }
 
 async function scenarioCoverage() {
@@ -1110,17 +1159,24 @@ async function scenarioPairs() {
   followups(turn, [["Queue the other contrasts", "Run the other label contrasts."]]);
 }
 
-async function scenarioGO() {
+async function scenarioGO(text = "") {
   const turn = agentTurn();
-  await say(turn, "I'll take the significant genes from the volcano run and test them for enriched Gene Ontology terms.");
-  if (!(await runPlan(turn, "Plan · 3 steps", [
-    { title: "Read the gene list", tool: "read_job_artifact cf29c523", out: "2,643 significant genes · down-regulated in label 1 dominate the top of the list" },
-    { title: "Run enrichment", tool: "run_analysis_job", jobs: [{ label: "go" }], out: "Completed · 5 terms pass the p-value cutoff" },
-    { title: "Summarise", tool: "summarize_analysis_result", out: "Top term: response to estrogen" },
+  const mentioned = typeof detectCohorts === "function" && text ? detectCohorts(text)[0] : null;
+  const cohort = mentioned || state.tokens.find((t) => t.kind === "cohort")?.label || state.selected || "BRCA";
+  await say(turn, state.lang === "zh"
+    ? `我将提取 <b>${cohort}</b> 亚型差异分析的显著基因集，执行 Gene Ontology（GO）生物学通路富集检验。`
+    : `I'll take the significant differential genes from ${cohort} and test them for enriched Gene Ontology terms.`);
+  if (!(await runPlan(turn, state.lang === "zh" ? `${cohort} 通路富集 · 3 步` : `${cohort} GO enrichment · 3 steps`, [
+    { title: "Read the gene list", tool: "read_job_artifact", out: `${cohort} · significant differential gene set loaded` },
+    { title: "Run enrichment", tool: "run_analysis_job", jobs: [{ label: `${cohort} · GO` }], out: "Completed · 5 enriched pathways pass p-value cutoff" },
+    { title: "Summarise", tool: "summarize_analysis_result", out: "Top biological process pathways ranked" },
   ]))) return;
-  inlineArtifact(turn, "GO enrichment · demo stand-in", "built from the genes in job cf29c523", goTable(), () => openGOTab());
+  inlineArtifact(turn, `${cohort} · GO ${state.lang === "zh" ? "功能通路富集结果" : "Pathway Enrichment"}`, `${cohort} · BH-adjusted p < 0.05`, goTable(), () => openGOTab());
   openGOTab();
-  await say(turn, "The top of the list is estrogen biology: response to estrogen, then mammary gland epithelium development. That lines up with ESR1 and GREB1 being the strongest genes and supports reading label 1 as the ER-low group. The table is a stand-in with the shape of the real enrichment output; the product fills it from the local enrichment engine.");
+  await say(turn, state.lang === "zh"
+    ? `<b>富集结论：</b><b>${cohort}</b> 的显著差异基因集中富集于受体信号转导与上皮细胞增殖分化相关通路，与前序差异基因及亚型预后分层相互印证。接下来你可以继续联查核心靶点的 <b>STRING 蛋白互作网络</b>，或对标 <b>23 种官方机器学习基线榜单</b>。`
+    : `<b>Enrichment Takeaway:</b> Differential genes in ${cohort} converge on receptor signaling and epithelial differentiation pathways, corroborating the subtype split.`);
+  followups(turn, [], "go_pathway", cohort);
 }
 
 async function scenarioBrief() {
@@ -1195,6 +1251,7 @@ const VIEWS = {
 };
 
 function openView(id) {
+  if (!state.busy && typeof showAgent === "function") showAgent(false);
   state.lastNavView = id;
   document.querySelectorAll("#nav a").forEach((link) => link.classList.toggle("active", link.dataset.view === id));
   const [title, render] = VIEWS[id];
@@ -1594,14 +1651,16 @@ document.querySelector(".rail-section").addEventListener("click", (event) => {
   document.querySelectorAll(".session").forEach((item) => item.classList.toggle("active", item === button));
   const session = button.dataset.session;
   if (session === "new") {
-    cancelPendingGate();
-    state.epoch += 1;
-    log.innerHTML = "";
-    state.titleSource = null;
-    state.tabs = state.tabs.filter((t) => Boolean(document.querySelector(`#nav [data-view="${CSS.escape(t.id)}"]`)));
-    $("#thread-title").textContent = tr("New session");
-    renderHome();
-    openView("home");
+    if (typeof resetToNewConversation === "function") {
+      resetToNewConversation();
+    } else {
+      cancelPendingGate();
+      state.epoch += 1;
+      log.innerHTML = "";
+      state.titleSource = null;
+      $("#thread-title").textContent = tr("New session");
+      renderHome();
+    }
   } else if (session === "pam50") openTaskTab("brca-pam50");
   else if (session === "esca") openTaskTab("esca-clustering");
   else if (session === "pfi") openTaskTab("brca-pfi");

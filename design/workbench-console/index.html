@@ -47,47 +47,83 @@
 
 <main class="workspace"><nav class="tabs" id="tabs" aria-label="Open views" hidden></nav><div class="pane" id="pane"></div></main>
 
-<div class="agent-backdrop" id="agent-backdrop" hidden></div>
-<aside id="helix-panel" class="thread" aria-label="Helix Agent">
-<header class="agent-head">
-  <div><strong>Helix</strong><small data-i18n="Research assistant">Research assistant</small></div>
-  <div class="agent-head-actions">
-    <button type="button" id="toggle-dock" class="tour-btn" data-i18n="Dock to side">Dock to side</button>
-    <button type="button" id="tour" class="tour-btn" data-i18n="All capabilities">All capabilities</button>
-    <button type="button" class="close-agent" aria-label="Close Helix">×</button>
-  </div>
-</header>
-<div class="session-line"><details class="session-picker"><summary data-i18n="Sessions">Sessions</summary><div class="rail-section">
-        <h6 data-i18n="Sessions">Sessions</h6>
-        <button class="session active" data-session="new"><i class="dot run"></i><span data-i18n="New session">New session</span></button>
-        <button class="session" data-session="pam50"><i class="dot ok"></i><span data-i18n="BRCA PAM50 · phenotype">BRCA PAM50 · phenotype</span></button>
-        <button class="session" data-session="esca"><i class="dot ok"></i><span data-i18n="ESCA clustering">ESCA clustering</span></button>
-        <button class="session" data-session="pfi"><i class="dot fail"></i><span data-i18n="BRCA PFI · survival">BRCA PFI · survival</span></button>
-      </div></details><span id="thread-title"></span></div>
-<div class="log" id="log" role="log"></div>
-<form class="composer" id="composer" autocomplete="off">
-  <div class="slash" id="slash" hidden></div>
-  <textarea id="input" rows="2" data-i18n-placeholder="Describe a gene, cancer cohort or analysis goal…" placeholder="Describe a gene, cancer cohort or analysis goal…"></textarea>
-  <div class="composer-foot">
-    <details class="composer-advanced">
-      <summary data-i18n="Advanced options">Advanced options</summary>
-      <div class="advanced-popover">
-        <div class="tokens" id="tokens"></div>
-        <div class="advanced-row">
-          <details class="command-menu">
-            <summary aria-label="Commands" data-i18n-title="Command guide">/</summary>
-            <div class="hints" id="hints"><button type="button">/query</button><button type="button">/run</button><button type="button">/download</button><button type="button">/analyze</button><button type="button">/compare</button><button type="button">/ingest</button></div>
-          </details>
-          <div class="autonomy" id="autonomy" data-i18n-title="How much Helix may do without asking" title="How much Helix may do without asking">
-            <button type="button" data-mode="ask" data-i18n="Ask first">Ask first</button>
-            <button type="button" data-mode="auto" class="active" data-i18n="Run plan">Run plan</button>
-          </div>
+<aside id="helix-panel" class="thread is-empty" aria-label="Helix Agent">
+  <div class="thread-layout">
+    <nav class="session-sidebar" id="session-sidebar" aria-label="Task sessions">
+      <div class="sidebar-top">
+        <button type="button" id="new-chat-btn" class="new-session-cta">
+          <span class="plus-ico" aria-hidden="true">+</span>
+          <span data-i18n="New task session">New task session</span>
+        </button>
+      </div>
+
+      <div class="sidebar-group-head">
+        <span data-i18n="Task sessions">Task sessions</span>
+      </div>
+      <div class="rail-section session-list" id="session-list"></div>
+
+      <div class="sidebar-foot">
+        <button type="button" id="tour" class="sidebar-foot-btn">
+          <span aria-hidden="true">📖</span>
+          <span data-i18n="All capabilities">All capabilities</span>
+        </button>
+        <button type="button" class="sidebar-foot-btn close-agent">
+          <span aria-hidden="true">←</span>
+          <span data-i18n="Back to portal">Back to portal</span>
+        </button>
+      </div>
+    </nav>
+
+    <div class="stage-main">
+      <header class="agent-head">
+        <div class="agent-head-left">
+          <button type="button" id="toggle-session-rail" class="tour-btn" aria-expanded="true">
+            <span aria-hidden="true">☰</span>
+            <span data-i18n="Task sessions">Task sessions</span>
+          </button>
+          <span id="thread-title" class="stage-thread-title"></span>
+        </div>
+        <div class="agent-head-actions">
+          <button type="button" class="stage-back-btn close-agent">
+            <span aria-hidden="true">←</span>
+            <span data-i18n="Back to portal">Back to portal</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="stage-canvas">
+        <div class="log" id="log" role="log"></div>
+
+        <div class="composer-shell">
+          <form class="composer" id="composer" autocomplete="off">
+            <div class="slash" id="slash" hidden></div>
+            <textarea id="input" rows="2" data-i18n-placeholder="Describe a gene, cancer cohort or analysis goal…" placeholder="Describe a gene, cancer cohort or analysis goal…"></textarea>
+            <div class="composer-foot">
+              <details class="composer-advanced">
+                <summary data-i18n="Advanced options">Advanced options</summary>
+                <div class="advanced-popover">
+                  <div class="tokens" id="tokens"></div>
+                  <div class="advanced-row">
+                    <details class="command-menu">
+                      <summary aria-label="Commands" data-i18n-title="Command guide">/</summary>
+                      <div class="hints" id="hints"><button type="button">/query</button><button type="button">/run</button><button type="button">/download</button><button type="button">/analyze</button><button type="button">/compare</button><button type="button">/ingest</button></div>
+                    </details>
+                    <div class="autonomy" id="autonomy" data-i18n-title="How much Helix may do without asking" title="How much Helix may do without asking">
+                      <button type="button" data-mode="ask" data-i18n="Ask first">Ask first</button>
+                      <button type="button" data-mode="auto" class="active" data-i18n="Run plan">Run plan</button>
+                    </div>
+                  </div>
+                </div>
+              </details>
+              <span class="composer-scope-hint" id="composer-ctx-hint"></span>
+              <button class="btn solid small" type="submit" id="send"><span data-i18n="Send">Send</span> ↑</button>
+            </div>
+          </form>
+          <div id="oe-starters" class="oe-starters"></div>
         </div>
       </div>
-    </details>
-    <button class="btn solid small" type="submit" id="send"><span data-i18n="Send">Send</span> ↑</button>
+    </div>
   </div>
-</form>
 </aside>
 </div>
 <script src="data.js"></script><script src="volcano.js"></script><script src="i18n.js"></script><script src="atlas.js"></script><script src="app.js"></script><script src="workflows.js"></script><script src="paper-workflows.js"></script>

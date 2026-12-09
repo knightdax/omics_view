@@ -14,7 +14,13 @@ Object.assign(window.ZH, {
   "Research assistant": "智能研究助手",
   "All capabilities": "功能导览",
   "Start conversation": "开启对话",
-  "Hide conversation": "收起对话",
+  "Hide conversation": "返回数据门户",
+  "Back to portal": "返回数据门户",
+  "Resume conversation": "返回对话",
+  "New task session": "新建对话",
+  "Task sessions": "历史对话记录",
+  "Open in workspace": "↗ 在独立工具页打开",
+  "MLOmics2 · 33 TCGA cancers · 23 official baselines": "MLOmics2 · 33 个 TCGA 癌种 · 23 种官方评测基线",
   "Advanced options": "高级选项",
   "More": "更多",
   "Dock to side": "侧栏并排",
@@ -191,20 +197,634 @@ const EXAMPLE_QUERIES = [
   "Query ESR1 and GREB1 expression correlation in BRCA",
 ];
 
-let manualAgentLayout = null; // null = auto (centered on home, docked on subpages), "centered", or "docked"
+const OE_STARTER_GROUPS = [
+  {
+    id: "featured",
+    zh: "✦ 推荐高频分析",
+    en: "✦ Featured Workflows",
+    prompts: [
+      "Run SNF clustering on LUAD, verify KM survival stratification and interpret enriched pathways",
+      "Query ESR1 and GREB1 expression correlation in BRCA",
+      "Evaluate imputation baselines on Imp-BRCA across 30%, 50% and 70% missing rates",
+      "Evaluate my custom PAM50 prediction file against the 23 official baselines",
+    ],
+  },
+  {
+    id: "survival",
+    zh: "📈 聚类与临床生存",
+    en: "📈 Clustering & Clinical Survival",
+    prompts: [
+      "Run SNF clustering on LUAD, verify KM survival stratification and interpret enriched pathways",
+      "Score BRCA PFI with the three-year C-index and show the survival split.",
+      "分析 BRCA 肿瘤与配对正常组织的联合 PCA 与批次结构",
+    ],
+  },
+  {
+    id: "gene",
+    zh: "🧬 基因表达与差异通路",
+    en: "🧬 Gene Expression & Pathways",
+    prompts: [
+      "Query ESR1 and GREB1 expression correlation in BRCA",
+      "Which genes separate subtype 1 from subtype 0 in BRCA?",
+      "跑 GO 富集",
+    ],
+  },
+  {
+    id: "bench",
+    zh: "🏆 23 基线评测与预检",
+    en: "🏆 23-Baseline Benchmarks",
+    prompts: [
+      "Evaluate my custom PAM50 prediction file against the 23 official baselines",
+      "Evaluate imputation baselines on Imp-BRCA across 30%, 50% and 70% missing rates",
+      "预检 GBM 的多组学样本交集与标签可用性",
+    ],
+  },
+];
 
-function syncAgentPlacement(activeViewId = window.state?.active || "home") {
-  const isOpen = !document.body.classList.contains("agent-hidden");
-  const centered = manualAgentLayout ? manualAgentLayout === "centered" : activeViewId === "home";
-  document.body.classList.toggle("agent-centered", isOpen && centered);
-  const backdrop = document.getElementById("agent-backdrop");
-  if (backdrop) backdrop.hidden = !(isOpen && centered);
-  const dockBtn = document.getElementById("toggle-dock");
-  if (dockBtn) {
-    const key = centered ? "Dock to side" : "Center dialog";
-    dockBtn.dataset.i18n = key;
-    dockBtn.textContent = tr(key);
+let oeActiveCat = "featured";
+
+/* ---------- Multi-Session History & Per-Session Context Isolation ---------- */
+
+const sessionStore = {
+  seq: 1,
+  booted: false,
+  activeId: null,
+  list: [],
+};
+
+function getActiveSession() {
+  return sessionStore.list.find((s) => s.id === sessionStore.activeId) || sessionStore.list[0] || null;
+}
+
+function cohortDriverGenes(cohort) {
+  const map = {
+    BRCA: ["ESR1", "GREB1"],
+    LUAD: ["EGFR", "KRAS"],
+    LUSC: ["TP53", "PIK3CA"],
+    GBM: ["EGFR", "PTEN"],
+    LGG: ["IDH1", "TP53"],
+    COAD: ["KRAS", "TP53"],
+    KIRC: ["VHL", "TP53"],
+    ESCA: ["TP53", "ERBB2"],
+    OV: ["BRCA1", "TP53"],
+  };
+  return map[cohort] || ["TP53", "PIK3CA"];
+}
+
+function ensureSessionsBooted() {
+  if (sessionStore.booted || !window.state) return;
+  sessionStore.booted = true;
+  const initCohort = state.selected || "BRCA";
+  const blank = {
+    id: "sess-1",
+    title: null,
+    cohort: initCohort,
+    view: "Top",
+    tokens: [{ kind: "cohort", label: initCohort }, { kind: "view", label: "Top" }],
+    completedStages: new Set(),
+    lastStage: null,
+    turnCount: 0,
+    fragment: document.createDocumentFragment(),
+  };
+  const demoLuad = {
+    id: "sess-demo-luad",
+    title: "在 LUAD 上跑 SNF 多组学聚类，自动验证 KM 生存曲线并解读富集通路",
+    cohort: "LUAD",
+    view: "Top",
+    tokens: [{ kind: "cohort", label: "LUAD" }, { kind: "view", label: "Top" }],
+    completedStages: new Set(["cluster_km"]),
+    lastStage: "cluster_km",
+    turnCount: 1,
+    fragment: document.createDocumentFragment(),
+    presetKind: "luad_snf",
+  };
+  const demoGbm = {
+    id: "sess-demo-gbm",
+    title: "预检 GBM 的多组学样本交集与标签可用性",
+    cohort: "GBM",
+    view: "Top",
+    tokens: [{ kind: "cohort", label: "GBM" }, { kind: "view", label: "Top" }],
+    completedStages: new Set(["preflight"]),
+    lastStage: "preflight",
+    turnCount: 1,
+    fragment: document.createDocumentFragment(),
+    presetKind: "gbm_preflight",
+  };
+  sessionStore.seq = 2;
+  sessionStore.list = [blank, demoLuad, demoGbm];
+  sessionStore.activeId = blank.id;
+}
+
+function stashCurrentSessionDom() {
+  const cur = getActiveSession();
+  if (!cur || !log) return;
+  cur.title = state.titleSource;
+  const tokCohort = state.tokens.find((t) => t.kind === "cohort")?.label;
+  const tokView = state.tokens.find((t) => t.kind === "view")?.label;
+  if (tokCohort) cur.cohort = tokCohort;
+  if (tokView) cur.view = tokView;
+  cur.tokens = state.tokens.map((t) => ({ ...t }));
+  const frag = document.createDocumentFragment();
+  while (log.firstChild) frag.appendChild(log.firstChild);
+  cur.fragment = frag;
+}
+
+function materializePresetSession(sess) {
+  log.innerHTML = "";
+  const shown = tr(sess.title);
+  log.append(el(`<div class="turn user">${escapeHtml(shown)}<div class="who" style="margin:4px 0 0">${tr("Context")}: ${escapeHtml(sess.cohort)} · ${escapeHtml(sess.view)}</div></div>`));
+  const turn = el('<div class="turn agent"><div class="who"><b>Helix</b></div></div>');
+  turn.dataset.epoch = String(state.epoch);
+  log.append(turn);
+
+  if (sess.presetKind === "luad_snf" && typeof kmSurvivalChart === "function" && typeof multiOmicsHeatmapChart === "function") {
+    const plan = el(`<details class="plan is-done"><summary class="plan-head"><span class="plan-status-icon ok">✓</span><strong>${state.lang === "zh" ? "已完成 4 步工具执行 · 端到端自动计划" : "Completed 4 steps · End-to-end plan"}</strong><span class="plan-meta">3.4s · ${state.lang === "zh" ? "查看步骤明细 ▾" : "View steps ▾"}</span></summary><div class="plan-steps"><div class="step done"><i class="state"></i><div><div class="step-title">Prepare 4-omics & Clinical_Rec <code>get_study + ingest_matrices</code></div><div class="step-out">LUAD · Top (mRNA, miRNA, Methy, CNV)</div></div><span class="step-time">0.6s</span></div><div class="step done"><i class="state"></i><div><div class="step-title">Run SNF multi-omics clustering <code>run_benchmark_job</code></div><div class="step-out">SIL = 0.34 · 3 clusters</div></div><span class="step-time">1.4s</span></div><div class="step done"><i class="state"></i><div><div class="step-title">Kaplan–Meier survival test <code>run_analysis_job</code></div><div class="step-out">LPS = 3.42 (Log-rank p = 3.8e-4, HR = 2.18)</div></div><span class="step-time">1.4s</span></div></div></details>`);
+    turn.append(plan);
+    const inlineReport = el(`<div>
+      <div class="inline-kpi-strip">
+        <span>${tr("Cohort")}: <b>LUAD · 4-Omics Top</b></span>
+        <span>${state.lang === "zh" ? "聚类方法" : "Method"}: <b>SNF (k = 3)</b></span>
+        <span>Silhouette: <b>SIL = 0.34</b></span>
+        <span>${state.lang === "zh" ? "生存显著性" : "Survival LPS"}: <b>LPS = 3.42 (p = 3.8e-4)</b></span>
+        <span>Hazard Ratio: <b>HR = 2.18</b></span>
+        <span>KEGG / STRING: <b>MAPK (hsa04010)</b></span>
+      </div>
+      <div class="inline-split-card">
+        <div class="inline-subpanel"><h4>${tr("Kaplan–Meier Survival Stratification")}</h4><div class="p-km"></div></div>
+        <div class="inline-subpanel"><h4>${tr("Multi-Omics Subtype Profile Heatmap")}</h4><div class="p-hm"></div></div>
+      </div>
+    </div>`);
+    $(".p-km", inlineReport).append(kmSurvivalChart("LUAD", "SNF (k=3)", { lps: "3.42", p: "3.8e-4", hr: "2.18" }));
+    $(".p-hm", inlineReport).append(multiOmicsHeatmapChart("LUAD", "EGFR, KRAS, TP53, STK11"));
+    inlineArtifact(turn, `LUAD · SNF ${state.lang === "zh" ? "多组学聚类与临床生存验证报告" : "Multi-Omics Discovery Report"}`, "SIL 0.34 · LPS 3.42 · 4 Aligned Omics", inlineReport, () => openView("benchmark"));
+    turn.append(el(`<p>${state.lang === "zh"
+      ? "<b>生物学结论：</b>SNF 在 LUAD 上划分的 3 个亚型不仅在多组学特征空间分离清晰（SIL 0.34），且高危亚型 C1 与低危亚型 C2 的总生存曲线显著分离（LPS 3.42，p = 3.8e-4），显著富集于 <b>EGFR/KRAS 驱动的 MAPK 信号通路（hsa04010）</b>。"
+      : "<b>Biological Takeaway:</b> SNF stratifies LUAD into 3 clusters with clear separation (SIL 0.34) and survival divergence (LPS 3.42, p = 3.8e-4) enriched in EGFR/KRAS MAPK signaling."}</p>`));
+    buildGuidedFollowups(turn, [], "cluster_km", "LUAD");
+  } else {
+    const c = window.COHORT_BY_ID.GBM;
+    const rmdCount = Math.round((c.samples * c.rmdPct) / 100);
+    const plan = el(`<details class="plan is-done"><summary class="plan-head"><span class="plan-status-icon ok">✓</span><strong>${state.lang === "zh" ? "已完成 3 步工具执行 · GBM 建模避坑预检" : "Completed 3 steps · GBM Preflight Audit"}</strong><span class="plan-meta">1.6s · ${state.lang === "zh" ? "查看步骤明细 ▾" : "View steps ▾"}</span></summary><div class="plan-steps"><div class="step done"><i class="state"></i><div><div class="step-title">Audit 6-omics overlap <code>get_study</code></div><div class="step-out">536 total → R+M+D intersection: ${rmdCount} (${c.rmdPct}%)</div></div><span class="step-time">0.6s</span></div><div class="step done"><i class="state"></i><div><div class="step-title">Minimum-class screen (n ≥ 10) <code>search_knowledge</code></div><div class="step-out">⚠ GBM_EXPRESSION_SUBTYPE has rare class n &lt; 10</div></div><span class="step-time">0.5s</span></div></div></details>`);
+    turn.append(plan);
+    const auditCard = el(`<div>
+      <div class="inline-kpi-strip">
+        <span>${tr("Cohort")}: <b>GBM (${fmt(c.samples)})</b></span>
+        <span>R+M+D ${state.lang === "zh" ? "三模态交集" : "Intersection"}: <b>${fmt(rmdCount)} (${c.rmdPct}%)</b></span>
+        <span>${state.lang === "zh" ? "直接删缺失损耗" : "Drop if complete-case"}: <b>${100 - c.rmdPct}%</b></span>
+        <span>${state.lang === "zh" ? "推荐方案" : "Recommended"}: <b>Mask MLP / GRAPE</b></span>
+      </div>
+    </div>`);
+    inlineArtifact(turn, `GBM · ${state.lang === "zh" ? "建模前样本交集与稀有亚型预检" : "Preflight Audit"}`, "Fig. 3b / 3e / 5e", auditCard, () => openLabelsTab());
+    turn.append(el(`<p>${state.lang === "zh"
+      ? `<b>预检结论：</b>GBM 共 ${c.samples} 例患者，完整 R+M+D 交集仅剩 <b>${rmdCount} 例（${c.rmdPct}%）</b>，直接丢弃缺失样本会损失逾半队列；建议接着在下方运行 <b>Imp-GBM 三档缺失率填补评测</b> 或使用缺失模态容忍模型。`
+      : `<b>Preflight Diagnosis:</b> Complete R+M+D overlap retains ${rmdCount}/${c.samples} (${c.rmdPct}%) patients in GBM; proceed with missing-omics imputation or Mask MLP below.`}</p>`));
+    buildGuidedFollowups(turn, [], "preflight", "GBM");
   }
+  delete sess.presetKind;
+}
+
+function renderSessionSidebar() {
+  ensureSessionsBooted();
+  const listEl = document.getElementById("session-list");
+  const ctxHint = document.getElementById("composer-ctx-hint");
+  const active = getActiveSession();
+  if (!active) return;
+
+  if (listEl) {
+    listEl.replaceChildren();
+    for (const s of sessionStore.list) {
+      const isAct = s.id === active.id;
+      const rawTitle = s.title ? tr(s.title) : (state.lang === "zh" ? "新对话" : "New conversation");
+      const stepCount = s.completedStages.size;
+      const metaHtml = s.turnCount > 0 || stepCount > 0
+        ? `<div class="session-card-meta">
+            <span class="sess-ctx-tag">${escapeHtml(s.cohort)}</span>
+            ${stepCount > 0 ? `<span class="sess-step-tag">${state.lang === "zh" ? `${stepCount} 步分析` : `${stepCount} steps`}</span>` : ""}
+          </div>`
+        : "";
+      const card = el(`<div class="session-card${isAct ? " active" : ""}" role="button" tabindex="0" data-sess-id="${s.id}">
+        <div class="session-card-title"><i class="dot ${stepCount > 0 ? "ok" : "run"}"></i><span>${escapeHtml(clip(rawTitle))}</span></div>
+        ${metaHtml}
+        ${sessionStore.list.length > 1 ? `<button type="button" class="sess-del-btn" aria-label="Delete session" title="${state.lang === "zh" ? "删除会话" : "Delete"}">×</button>` : ""}
+      </div>`);
+      card.onclick = (e) => {
+        if (e.target.closest(".sess-del-btn")) {
+          e.stopPropagation();
+          deleteSession(s.id);
+          return;
+        }
+        switchToSession(s.id);
+      };
+      card.onkeydown = (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          switchToSession(s.id);
+        }
+      };
+      listEl.append(card);
+    }
+  }
+
+  if (ctxHint) {
+    ctxHint.textContent = tr("MLOmics2 · 33 TCGA cancers · 23 official baselines");
+  }
+}
+
+function setActiveSessionScope(cohort, view) {
+  const active = getActiveSession();
+  if (!active) return;
+  if (cohort && window.COHORT_BY_ID[cohort]) {
+    active.cohort = cohort;
+    state.selected = cohort;
+  }
+  if (view) active.view = view;
+  const otherTokens = state.tokens.filter((t) => t.kind !== "cohort" && t.kind !== "view");
+  state.tokens = [
+    { kind: "cohort", label: active.cohort },
+    { kind: "view", label: active.view },
+    ...otherTokens,
+  ];
+  active.tokens = state.tokens.map((t) => ({ ...t }));
+  if (typeof renderTokens === "function") renderTokens();
+  renderSessionSidebar();
+}
+
+function switchToSession(sessionId) {
+  ensureSessionsBooted();
+  if (sessionId === sessionStore.activeId) {
+    renderSessionSidebar();
+    return;
+  }
+  if (typeof cancelPendingGate === "function") cancelPendingGate();
+  state.epoch += 1;
+  state.busy = false;
+  if ($("#send")) $("#send").disabled = false;
+
+  stashCurrentSessionDom();
+
+  const target = sessionStore.list.find((s) => s.id === sessionId);
+  if (!target) return;
+  sessionStore.activeId = target.id;
+  state.titleSource = target.title;
+  state.selected = target.cohort;
+  state.tokens = target.tokens.map((t) => ({ ...t }));
+  if (typeof renderTokens === "function") renderTokens();
+  $("#thread-title").textContent = target.title ? clip(tr(target.title)) : tr("New session");
+
+  if (target.presetKind) {
+    materializePresetSession(target);
+  } else if (target.fragment && target.fragment.childNodes.length > 0) {
+    log.replaceChildren(target.fragment);
+  } else {
+    atlasHome();
+  }
+  renderSessionSidebar();
+  syncAgentPlacement();
+  log.scrollTop = log.scrollHeight;
+}
+
+function createNewIsolatedSession(cohortOverride) {
+  ensureSessionsBooted();
+  const active = getActiveSession();
+  const targetCohort = cohortOverride || state.selected || active?.cohort || "BRCA";
+  // If current session is already empty (0 turns and still showing .home), just reset its scope
+  if (active && active.turnCount === 0 && log && log.querySelector(".home")) {
+    setActiveSessionScope(targetCohort, "Top");
+    showAgent(true);
+    input.focus();
+    return active;
+  }
+  if (typeof cancelPendingGate === "function") cancelPendingGate();
+  state.epoch += 1;
+  state.busy = false;
+  if ($("#send")) $("#send").disabled = false;
+  stashCurrentSessionDom();
+
+  sessionStore.seq += 1;
+  const freshSess = {
+    id: "sess-" + sessionStore.seq,
+    title: null,
+    cohort: targetCohort,
+    view: "Top",
+    tokens: [{ kind: "cohort", label: targetCohort }, { kind: "view", label: "Top" }],
+    completedStages: new Set(),
+    lastStage: null,
+    turnCount: 0,
+    fragment: document.createDocumentFragment(),
+  };
+  sessionStore.list.unshift(freshSess);
+  sessionStore.activeId = freshSess.id;
+  state.titleSource = null;
+  state.selected = targetCohort;
+  state.tokens = freshSess.tokens.map((t) => ({ ...t }));
+  if (typeof renderTokens === "function") renderTokens();
+  $("#thread-title").textContent = tr("New session");
+  atlasHome();
+  renderSessionSidebar();
+  showAgent(true);
+  input.focus();
+  return freshSess;
+}
+
+function deleteSession(sessionId) {
+  if (sessionStore.list.length <= 1) return;
+  const idx = sessionStore.list.findIndex((s) => s.id === sessionId);
+  if (idx < 0) return;
+  const wasActive = sessionStore.activeId === sessionId;
+  sessionStore.list.splice(idx, 1);
+  if (wasActive) {
+    const next = sessionStore.list[Math.min(idx, sessionStore.list.length - 1)];
+    sessionStore.activeId = null;
+    switchToSession(next.id);
+  } else {
+    renderSessionSidebar();
+  }
+}
+
+function startTaskFromPortal(promptText, cohortOverride) {
+  ensureSessionsBooted();
+  const active = getActiveSession();
+  const detected = typeof detectCohorts === "function" && promptText ? detectCohorts(promptText)[0] : null;
+  const nextCohort = detected || cohortOverride || state.selected || "BRCA";
+  if (active && (active.turnCount > 0 || (log && !log.querySelector(".home")))) {
+    createNewIsolatedSession(nextCohort);
+  } else {
+    setActiveSessionScope(nextCohort, active?.view || "Top");
+  }
+  if (promptText) send(promptText);
+  else openHelixConversation();
+}
+
+function recordSessionUserTurn(promptText) {
+  ensureSessionsBooted();
+  const active = getActiveSession();
+  if (!active) return;
+  active.turnCount += 1;
+  if (!active.title) active.title = promptText;
+  const mentioned = typeof detectCohorts === "function" ? detectCohorts(promptText)[0] : null;
+  const viewMention = typeof detectView === "function" ? detectView(promptText) : null;
+  if (mentioned || viewMention) {
+    setActiveSessionScope(mentioned || active.cohort, viewMention || active.view);
+  } else {
+    renderSessionSidebar();
+  }
+}
+
+/* ---------- Guided Task-Chaining Discovery Engine (A -> B / C / D) ---------- */
+
+const CHAIN_MILESTONES = [
+  { id: "qc", zh: "① 样本与批次预检", en: "1. QC & Preflight", stages: ["preflight", "paired_pca", "coverage", "labels"], defaultTask: "preflight" },
+  { id: "gene", zh: "② 基因与差异火山图", en: "2. Gene & Volcano", stages: ["gene_corr", "volcano"], defaultTask: "volcano" },
+  { id: "surv", zh: "③ 聚类分型与生存", en: "3. Cluster & Survival", stages: ["cluster_km", "auto_heal_r"], defaultTask: "cluster_km" },
+  { id: "pathway", zh: "④ 通路富集与互作", en: "4. Pathway & PPI", stages: ["go_pathway", "string_net"], defaultTask: "go_pathway" },
+  { id: "bench", zh: "⑤ 23 基线评测与导出", en: "5. Benchmarks & Data", stages: ["imputation", "custom_eval", "clinical_dl", "matrix_dl", "compare", "diagnose"], defaultTask: "custom_eval" },
+];
+
+function buildTaskCatalogForCohort(cohort) {
+  const [g1, g2] = cohortDriverGenes(cohort);
+  const impCohort = ["BRCA", "COAD", "GBM", "LGG", "OV"].includes(cohort) ? cohort : "BRCA";
+  const gsCohort = ["BRCA", "COAD", "GBM", "LGG", "OV"].includes(cohort) ? cohort : "BRCA";
+  const zh = state.lang === "zh";
+  return {
+    preflight: {
+      id: "preflight",
+      tag: zh ? "建模前样本预检" : "Sample & Label QC",
+      title: zh ? `预检 ${cohort} 的多组学样本交集与稀有亚型门禁` : `Audit ${cohort} multi-omics overlap & rare classes`,
+      why: zh ? "自动排查 R+M+D 交集损耗与 n < 10 小类风险，避免盲目删样本" : "Checks R+M+D drop rate and n < 10 rare classes before modeling",
+      prompt: `预检 ${cohort} 的多组学样本交集与标签可用性`,
+    },
+    paired_pca: {
+      id: "paired_pca",
+      tag: zh ? "配对对照与批次检验" : "Paired Normal & TSS PCA",
+      title: zh ? `检验 ${cohort} 肿瘤–正常配对分离度与医院中心批次效应` : `Run ${cohort} paired Tumour–Normal & TSS batch PCA`,
+      why: zh ? "复现论文 Fig. 5d，验证组学差异源于真实肿瘤生物学而非采集中心" : "Verifies biological separation vs hospital site batch confounding",
+      prompt: `分析 ${cohort} 肿瘤与配对正常组织的联合 PCA 与批次结构`,
+    },
+    gene_corr: {
+      id: "gene_corr",
+      tag: zh ? "核心驱动基因查询" : "Driver Gene Correlation",
+      title: zh ? `查询 ${cohort} 中关键驱动基因 ${g1} 与 ${g2} 的分布及相关性` : `Query ${g1} & ${g2} distribution and correlation in ${cohort}`,
+      why: zh ? "在全体样本上绘制单基因直方图与双基因共表达散点图" : "Plots per-sample expression histogram and Pearson correlation scatter",
+      prompt: `查询 ${cohort} 中 ${g1} 与 ${g2} 的表达相关性`,
+    },
+    volcano: {
+      id: "volcano",
+      tag: zh ? "亚型差异基因挖掘" : "Differential Volcano",
+      title: zh ? `找出区分 ${cohort} 分子亚型的显著差异基因并绘制火山图` : `Find differential marker genes across ${cohort} subtypes (Volcano)`,
+      why: zh ? "承接队列亚型分组，从高变转录本中定位核心驱动标志物" : "Identifies top up/down-regulated transcripts separating subtypes",
+      prompt: `找出区分 ${cohort} 亚型的显著差异基因并绘制火山图`,
+    },
+    cluster_km: {
+      id: "cluster_km",
+      tag: zh ? "多组学聚类与生存" : "Clustering + KM Survival",
+      title: zh ? `在 ${cohort} 上串联 SNF 四组学聚类与 KM 生存显著性验证` : `Run SNF 4-omics clustering & KM survival test on ${cohort}`,
+      why: zh ? "联合四层组学无监督发现患者亚型，并用生存曲线（LPS）验证预后差异" : "Discovers multi-omics clusters and validates clinical survival split",
+      prompt: `在 ${cohort} 上跑 SNF 多组学聚类，自动验证 KM 生存曲线并解读富集通路`,
+    },
+    go_pathway: {
+      id: "go_pathway",
+      tag: zh ? "功能通路富集机制" : "GO / Pathway Enrichment",
+      title: zh ? `对 ${cohort} 显著差异基因运行 GO 功能通路富集分析` : `Run GO pathway enrichment on ${cohort} differential genes`,
+      why: zh ? "将差异表达基因映射到标准生物学信号通路，补齐机制解释" : "Maps significant marker genes onto enriched biological pathways",
+      prompt: `对 ${cohort} 显著差异基因运行 GO 富集`,
+    },
+    string_net: {
+      id: "string_net",
+      tag: zh ? "蛋白互作与通路先验" : "STRING PPI & KEGG Map",
+      title: zh ? `联查核心基因 ${g1} 的 STRING 蛋白互作边与 KEGG 通路映射` : `Look up ${g1} STRING PPI partners & KEGG pathway IDs`,
+      why: zh ? "提取图神经网络（GNN）建图与靶点机制所需的先验互作网络" : "Retrieves curated PPI edges and pathway IDs for network modeling",
+      prompt: `查询 ${g1} 的 STRING 蛋白互作与 KEGG 映射编号`,
+    },
+    imputation: {
+      id: "imputation",
+      tag: zh ? "缺失组学填补评测" : "Missing-Omics Imputation",
+      title: zh ? `在 Imp-${impCohort} 上按 30%/50%/70% 三档缺失率对比 7 种填补基线` : `Compare 7 imputers across 30/50/70% missingness on Imp-${impCohort}`,
+      why: zh ? "对照图神经网络 GRAPE、GAIN 与统计填补在不同缺失强度下的误差" : "Benchmarks GRAPE, GAIN, SVD and MICE across 3 missing-rate tiers",
+      prompt: `在 Imp-${impCohort} 上按 30% / 50% / 70% 三档缺失率对比填补模型`,
+    },
+    custom_eval: {
+      id: "custom_eval",
+      tag: zh ? "23 基线榜单验分" : "Score Custom Predictions",
+      title: zh ? `在 GS-${gsCohort} 上模拟上传模型预测结果，对标官方分类基线榜单` : `Score custom model predictions against official GS-${gsCohort} baselines`,
+      why: zh ? "自动校验冻结测试集对齐，算齐 PREC/RE/F1/NMI/ARI 并验证生存分层" : "Computes 5 classification metrics against official baselines + KM check",
+      prompt: `上传并评测我的 ${gsCohort} 分型预测结果，放入官方 23 基线榜单对比`,
+    },
+    clinical_dl: {
+      id: "clinical_dl",
+      tag: zh ? "患者临床电子病历" : "Clinical EHR Records",
+      title: zh ? `调取 ${cohort} 患者的 Clinical_Rec 临床 TNM 分期与随访病历表` : `Inspect ${cohort} patient Clinical_Rec stage & survival table`,
+      why: zh ? "将组学样本 ID 与真实患者年龄、病理分期及总生存天数一一关联" : "Links molecular sample IDs to patient stage, subtype and OS days",
+      prompt: `查看 ${cohort} 的 Clinical_Rec 临床病历表`,
+    },
+    matrix_dl: {
+      id: "matrix_dl",
+      tag: zh ? "标准化矩阵打包" : "Matrix Batch Export",
+      title: zh ? `准备 ${cohort} 队列已对齐的四组学 Top 矩阵下载清单` : `Prepare ${cohort} aligned 4-omics Top matrix download batch`,
+      why: zh ? "免手工清洗，一键汇总可直接用于本地建模的标准化 CSV 矩阵" : "Assembles ready-to-train standardized CSV matrices for download",
+      prompt: `下载 ${cohort} 的 Top 数据矩阵`,
+    },
+  };
+}
+
+const NEXT_STAGE_GRAPH = {
+  cluster_km: ["volcano", "string_net", "clinical_dl", "imputation", "matrix_dl"],
+  imputation: ["custom_eval", "preflight", "cluster_km", "gene_corr", "matrix_dl"],
+  gene_corr: ["volcano", "go_pathway", "string_net", "cluster_km", "paired_pca"],
+  volcano: ["go_pathway", "string_net", "cluster_km", "custom_eval", "matrix_dl"],
+  go_pathway: ["string_net", "cluster_km", "clinical_dl", "custom_eval", "matrix_dl"],
+  string_net: ["cluster_km", "volcano", "clinical_dl", "custom_eval", "matrix_dl"],
+  preflight: ["imputation", "cluster_km", "custom_eval", "paired_pca", "matrix_dl"],
+  paired_pca: ["volcano", "cluster_km", "gene_corr", "clinical_dl", "matrix_dl"],
+  custom_eval: ["volcano", "cluster_km", "imputation", "clinical_dl", "matrix_dl"],
+  clinical_dl: ["cluster_km", "volcano", "gene_corr", "matrix_dl", "preflight"],
+  matrix_dl: ["preflight", "cluster_km", "custom_eval", "gene_corr", "volcano"],
+  auto_heal_r: ["volcano", "clinical_dl", "custom_eval", "imputation", "matrix_dl"],
+  compare: ["custom_eval", "imputation", "volcano", "cluster_km", "matrix_dl"],
+  diagnose: ["cluster_km", "custom_eval", "preflight", "volcano", "matrix_dl"],
+};
+
+function inferStageFromTurn(turn, explicitHint) {
+  if (explicitHint) return explicitHint;
+  const txt = (turn?.textContent || "").toLowerCase();
+  if (/30%\s*\/\s*50%|缺失率|imp-|rmse/.test(txt)) return "imputation";
+  if (/我的模型|mygnn|prec.*re.*f1|验分完成/.test(txt)) return "custom_eval";
+  if (/预检|交集损耗|r\+m\+d/.test(txt)) return "preflight";
+  if (/配对.*pca|fig\. 5d|采集中心/.test(txt)) return "paired_pca";
+  if (/火山|volcano|差异分析结论/.test(txt)) return "volcano";
+  if (/go 富集|go enrichment|富集结论|estrogen/.test(txt)) return "go_pathway";
+  if (/icluster|环境已自动修复/.test(txt)) return "auto_heal_r";
+  if (/kaplan|snf|ari|c-index|多组学聚类/.test(txt)) return "cluster_km";
+  if (/clinical_rec|病理分期/.test(txt)) return "clinical_dl";
+  if (/string|hsa0/.test(txt)) return "string_net";
+  if (/pearson r|相关性|分布/.test(txt)) return "gene_corr";
+  if (/清单|download list|批量/.test(txt)) return "matrix_dl";
+  return "preflight";
+}
+
+const STAGE_SHORT_ZH = {
+  preflight: "样本预检",
+  paired_pca: "配对与批次 PCA",
+  gene_corr: "基因相关性",
+  volcano: "差异火山图",
+  cluster_km: "聚类与生存",
+  go_pathway: "通路富集",
+  string_net: "蛋白互作",
+  imputation: "缺失填补评测",
+  custom_eval: "模型上榜验分",
+  clinical_dl: "临床病历",
+  matrix_dl: "矩阵打包",
+  auto_heal_r: "R 基线运行",
+  compare: "基线对照",
+  diagnose: "日志诊断",
+  labels: "标签体系",
+  coverage: "队列覆盖",
+};
+
+function buildGuidedFollowups(turn, items = [], stageHint = null, cohortOverride = null) {
+  ensureSessionsBooted();
+  const active = getActiveSession();
+  const cohort = cohortOverride || active?.cohort || state.selected || "BRCA";
+  const stage = inferStageFromTurn(turn, stageHint);
+  if (active) {
+    active.completedStages.add(stage);
+    active.lastStage = stage;
+    if (cohortOverride && window.COHORT_BY_ID[cohortOverride]) active.cohort = cohortOverride;
+  }
+  renderSessionSidebar();
+
+  // Move direct CSV export buttons up into the result card header so they sit beside the chart,
+  // and drop redundant "jump to another page" buttons that collided with guided next-step cards.
+  const directExports = (items || []).filter(([label, , action]) => {
+    if (typeof action !== "function") return false;
+    const text = `${label} ${tr(label)}`;
+    return /导出|下载.*表|样本值|对比表|export|download.*table|sample values|归档|archive/i.test(text)
+      && !/打包.*矩阵|打包.*数据集|download.*matrices/i.test(text);
+  });
+  if (directExports.length) {
+    const artHead = turn.querySelector(".artifact:last-of-type .artifact-head");
+    if (artHead) {
+      const openBtn = artHead.querySelector("button");
+      for (const [label, , action] of directExports) {
+        const expBtn = el(`<button class="btn small ghost" type="button">⬇ ${escapeHtml(tr(label))}</button>`);
+        expBtn.onclick = action;
+        if (openBtn) artHead.insertBefore(expBtn, openBtn);
+        else artHead.append(expBtn);
+      }
+    } else {
+      const bar = el('<div class="followups"></div>');
+      for (const [label, , action] of directExports) {
+        const b = el(`<button class="btn small" type="button">${escapeHtml(tr(label))}</button>`);
+        b.onclick = action;
+        bar.append(b);
+      }
+      turn.append(bar);
+    }
+  }
+
+  const catalog = buildTaskCatalogForCohort(cohort);
+  const completed = active ? active.completedStages : new Set([stage]);
+  const preferredOrder = NEXT_STAGE_GRAPH[stage] || ["cluster_km", "volcano", "go_pathway", "custom_eval", "clinical_dl"];
+  const allCandidates = [...new Set([...preferredOrder, ...Object.keys(catalog)])].filter((id) => id !== stage && catalog[id]);
+  const unvisited = allCandidates.filter((id) => !completed.has(id));
+  const visited = allCandidates.filter((id) => completed.has(id));
+  const pickedIds = [...unvisited, ...visited].slice(0, 3);
+  const zh = state.lang === "zh";
+
+  const doneTrail = [...completed]
+    .map((s) => (zh ? STAGE_SHORT_ZH[s] || s : s.replace(/_/g, " ")))
+    .join(" → ");
+
+  const panel = el(`<section class="guided-next-panel" aria-label="${zh ? "下一步关联任务引导" : "Guided next tasks"}">
+    <div class="guided-head">
+      <div class="guided-head-title">
+        <span class="guided-badge">🧭 ${zh ? "下一步引导" : "Next Steps"}</span>
+        <span>${zh ? `基于当前 ${cohort} 结果，点击任一卡片即可在本会话继续往下分析：` : `Pick a related task below to continue analyzing ${cohort} in this conversation:`}</span>
+      </div>
+      <span class="guided-head-sub">${zh ? `已完成链路：${doneTrail}` : `Completed: ${doneTrail}`}</span>
+    </div>
+    <div class="guided-cards-grid"></div>
+  </section>`);
+
+  const grid = $(".guided-cards-grid", panel);
+  pickedIds.forEach((id) => {
+    const task = catalog[id];
+    const card = el(`<button type="button" class="guided-card" data-guided-stage="${id}">
+      <div class="guided-card-top">
+        <span class="guided-step-tag">${escapeHtml(task.tag)}</span>
+        <span class="guided-go">${zh ? "接着分析 →" : "Continue →"}</span>
+      </div>
+      <strong>${escapeHtml(task.title)}</strong>
+      <small>${escapeHtml(task.why)}</small>
+    </button>`);
+    card.onclick = () => send(task.prompt);
+    grid.append(card);
+  });
+
+  turn.append(panel);
+  if (typeof scrollDown === "function") scrollDown();
+}
+window.buildGuidedFollowups = buildGuidedFollowups;
+window.recordSessionUserTurn = recordSessionUserTurn;
+
+function syncAgentPlacement() {
+  ensureSessionsBooted();
+  const panel = document.getElementById("helix-panel");
+  const isEmpty = Boolean(log && log.querySelector(".home"));
+  if (panel) panel.classList.toggle("is-empty", isEmpty);
+
+  const open = !document.body.classList.contains("agent-hidden");
+  const toggle = $(".agent-toggle");
+  if (toggle) {
+    toggle.setAttribute("aria-expanded", String(open));
+    const label = $(".agent-toggle-label", toggle);
+    if (label) {
+      const hasThread = Boolean(window.state?.titleSource) && !isEmpty;
+      const key = open ? "Back to portal" : hasThread ? "Resume conversation" : "Start conversation";
+      label.dataset.i18n = key;
+      label.textContent = tr(key);
+    }
+  }
+  renderSessionSidebar();
 }
 
 function openHelixConversation(prefillText) {
@@ -396,7 +1016,7 @@ function renderLanding(pane) {
   const examplesRow = $("#cbio-examples", page);
   for (const [shortLabel, qKey] of quickTryChips) {
     const chip = el(`<button type="button" class="try-chip">${tr(shortLabel)}</button>`);
-    chip.onclick = () => send(qKey);
+    chip.onclick = () => startTaskFromPortal(qKey);
     examplesRow.append(chip);
   }
 
@@ -533,11 +1153,9 @@ function renderLanding(pane) {
     const typed = heroInput.value.trim();
     if (typed) {
       heroInput.value = "";
-      manualAgentLayout = null;
-      send(typed);
+      startTaskFromPortal(typed);
     } else {
-      manualAgentLayout = null;
-      openHelixConversation();
+      startTaskFromPortal("");
     }
   };
 
@@ -845,43 +1463,52 @@ function atlasOverview(pane) {
   pane.replaceChildren(header, nav, content); display(directory.section);
 }
 
-/* ---------- Helix Conversation Welcome & Drawer Control ---------- */
+/* ---------- Helix Full-Stage Conversation Welcome (OpenEvidence Style) ---------- */
+
+function renderOeStarters() {
+  const host = document.getElementById("oe-starters");
+  if (!host) return;
+  const currentGroup = OE_STARTER_GROUPS.find((g) => g.id === oeActiveCat) || OE_STARTER_GROUPS[0];
+
+  host.innerHTML = `<div class="oe-cat-bar"></div><div class="oe-example-list"></div>`;
+  const catBar = $(".oe-cat-bar", host);
+  for (const grp of OE_STARTER_GROUPS) {
+    const btn = el(`<button type="button" class="oe-cat-btn${grp.id === currentGroup.id ? " active" : ""}">${state.lang === "zh" ? grp.zh : grp.en}</button>`);
+    btn.onclick = () => {
+      oeActiveCat = grp.id;
+      renderOeStarters();
+    };
+    catBar.append(btn);
+  }
+
+  const list = $(".oe-example-list", host);
+  for (const qKey of currentGroup.prompts) {
+    const row = el(`<button type="button" class="oe-example-row"><span>${escapeHtml(tr(qKey))}</span><i aria-hidden="true">↗</i></button>`);
+    row.onclick = () => send(qKey);
+    list.append(row);
+  }
+}
 
 function atlasHome() {
-  const home = el(`<div class="home console-start">
-    <h2>${tr("Hello! Tell me what you want to explore")}</h2>
-    <p class="console-intro">${tr("You can ask in plain Chinese or English — no commands required. Click an example below or type your own question:")}</p>
-    <div class="console-prompts"></div>
+  const home = el(`<div class="home oe-hero">
+    <div class="oe-brand-pill"><i aria-hidden="true"></i><span>Helix · ${tr("Research assistant")}</span></div>
+    <h1>${state.lang === "zh" ? "输入癌症多组学或临床分析问题，直接获取图表与结论" : "Ask a multi-omics or clinical oncology question"}</h1>
+    <p>${state.lang === "zh"
+      ? "免找菜单、免写代码——结果图表（KM 生存曲线、火山图、相关性、23 基线榜单）将直接呈现在对话流中。"
+      : "Skip menus and scripts — interactive survival curves, volcano plots, correlations and 23-baseline rankings render directly inline."}</p>
   </div>`);
-  const box = $(".console-prompts", home);
-  for (const qKey of EXAMPLE_QUERIES) {
-    const button = el(`<button type="button" class="prompt-card"><span>${tr(qKey)}</span><i aria-hidden="true">→</i></button>`);
-    button.onclick = () => send(qKey);
-    box.append(button);
-  }
-  const guide = el(`<button type="button" class="quiet-link">${tr("Browse full capability list →")}</button>`);
-  guide.onclick = () => {
-    if (typeof openTour === "function") openTour();
-    else send("/help");
-  };
-  home.append(guide);
   log.replaceChildren(home);
+  renderOeStarters();
+  syncAgentPlacement();
 }
 
 function showAgent(open) {
-  if (!open) manualAgentLayout = null;
   document.body.classList.toggle("agent-hidden", !open);
-  const toggle = $(".agent-toggle");
-  if (toggle) {
-    toggle.setAttribute("aria-expanded", String(open));
-    const label = $(".agent-toggle-label", toggle);
-    if (label) {
-      const key = open ? "Hide conversation" : "Start conversation";
-      label.dataset.i18n = key;
-      label.textContent = tr(key);
-    }
-  }
   syncAgentPlacement();
+}
+
+function resetToNewConversation() {
+  createNewIsolatedSession();
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -893,39 +1520,30 @@ document.addEventListener("DOMContentLoaded", () => {
       if (open) input.focus();
     };
   }
-  const closeBtn = $(".close-agent");
-  if (closeBtn) {
+  document.querySelectorAll(".close-agent").forEach((closeBtn) => {
     closeBtn.onclick = () => {
       showAgent(false);
       $(".agent-toggle")?.focus();
     };
+  });
+  const newChatBtn = document.getElementById("new-chat-btn");
+  if (newChatBtn) {
+    newChatBtn.onclick = () => createNewIsolatedSession();
   }
-  const backdrop = document.getElementById("agent-backdrop");
-  if (backdrop) {
-    backdrop.onclick = () => showAgent(false);
-  }
-  const dockBtn = document.getElementById("toggle-dock");
-  if (dockBtn) {
-    dockBtn.onclick = () => {
-      const currentlyCentered = document.body.classList.contains("agent-centered");
-      manualAgentLayout = currentlyCentered ? "docked" : "centered";
-      syncAgentPlacement();
-      input.focus();
+  const railToggle = document.getElementById("toggle-session-rail");
+  if (railToggle) {
+    railToggle.onclick = () => {
+      const panel = document.getElementById("helix-panel");
+      if (!panel) return;
+      const collapsed = panel.classList.toggle("rail-collapsed");
+      railToggle.setAttribute("aria-expanded", String(!collapsed));
     };
   }
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && document.body.classList.contains("agent-centered") && !document.querySelector(".tour-overlay")) {
-      showAgent(false);
-    }
-  });
   document.addEventListener("click", (e) => {
     const more = document.querySelector(".nav-more");
     if (more && more.open && (!e.target.closest(".nav-more") || e.target.closest(".nav-more-menu a"))) {
       more.open = false;
     }
-  });
-  $(".session-picker")?.addEventListener("click", (e) => {
-    if (e.target.closest("[data-session]")) $(".session-picker").open = false;
   });
 });
 
@@ -1014,5 +1632,6 @@ function atlasControl(text) {
   if (log.querySelector(".home")) log.replaceChildren();
   if (!state.titleSource) { state.titleSource = raw; $("#thread-title").textContent = clip(raw); }
   const user = el('<div class="turn user"></div>'); user.textContent = raw; log.append(user);
+  syncAgentPlacement();
   action(); scrollDown(); return true;
 }
