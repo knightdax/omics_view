@@ -1,6 +1,34 @@
 // The atlas shell shares the original workbench's cohort, task and job state.
 Object.assign(window.ZH, {
   "FOR MULTI-OMICS CANCER RESEARCH": "多组学癌症研究数据库",
+  "CANCER MULTI-OMICS PORTAL": "多组学癌症研究数据库",
+  "Studies": "队列总览",
+  "Analyze": "基因与分析",
+  "Benchmark": "模型评测",
+  "Download": "数据下载",
+  "Start Chat": "开启对话",
+  "Cancers": "癌症队列",
+  "Omics layers": "分子组学类型",
+  "Benchmarks": "标准评测任务",
+  "Ask about a cancer, gene or analysis (e.g. BRCA ESR1, LUAD clustering)…": "直接输入癌种、基因或分析需求（如：查 BRCA 中 ESR1 表达、跑 LUAD 聚类）…",
+  "LUAD SNF + KM survival": "LUAD 聚类 + KM 生存验证",
+  "Imp-BRCA 30/50/70%": "Imp-BRCA 三档缺失率评测",
+  "Score custom model": "上传预测结果对比 23 基线",
+  "BRCA ESR1 & GREB1": "查 BRCA 中 ESR1 相关性",
+  "Select Cancer Studies:": "选择癌症队列：",
+  "{c} studies ({s} samples)": "共 {c} 个队列（{s} 例样本）",
+  "Search cohort (e.g. BRCA, lung)…": "搜索癌种或缩写（如 BRCA、肺癌）…",
+  "Featured Benchmarks": "核心评测队列",
+  "Query Gene": "按基因查询",
+  "Study Summary": "查看队列概览",
+  "Catalog": "矩阵目录",
+  "1. Multi-Omics Matrix Download": "1. 多组学数据浏览与打包下载",
+  "2. Gene Expression & Correlation": "2. 单基因 / 双基因表达查询",
+  "3. Online Bioinformatics (15 Tools)": "3. 零代码在线生信分析（15 项）",
+  "4. ML Benchmarks (13 Tasks)": "4. 多组学机器学习评测（13 项）",
+  "Run paired Tumour–Normal & TSS site PCA on BRCA": "分析 BRCA 肿瘤与配对正常组织的联合 PCA 与批次结构",
+  "Run GO enrichment on differential genes": "跑 GO 富集",
+  "Audit GBM multi-omics sample overlap and label usability": "预检 GBM 的多组学样本交集与标签可用性",
   "Portal overview": "首页总览",
   "Data catalog": "数据矩阵目录",
   "Cohort details": "队列概览",
@@ -201,7 +229,7 @@ const OE_STARTER_GROUPS = [
   {
     id: "featured",
     zh: "✦ 推荐高频分析",
-    en: "✦ Featured Workflows",
+    en: "✦ Featured",
     prompts: [
       "Run SNF clustering on LUAD, verify KM survival stratification and interpret enriched pathways",
       "Query ESR1 and GREB1 expression correlation in BRCA",
@@ -212,31 +240,31 @@ const OE_STARTER_GROUPS = [
   {
     id: "survival",
     zh: "📈 聚类与临床生存",
-    en: "📈 Clustering & Clinical Survival",
+    en: "📈 Clustering & Survival",
     prompts: [
       "Run SNF clustering on LUAD, verify KM survival stratification and interpret enriched pathways",
       "Score BRCA PFI with the three-year C-index and show the survival split.",
-      "分析 BRCA 肿瘤与配对正常组织的联合 PCA 与批次结构",
+      "Run paired Tumour–Normal & TSS site PCA on BRCA",
     ],
   },
   {
     id: "gene",
     zh: "🧬 基因表达与差异通路",
-    en: "🧬 Gene Expression & Pathways",
+    en: "🧬 Genes & Pathways",
     prompts: [
       "Query ESR1 and GREB1 expression correlation in BRCA",
       "Which genes separate subtype 1 from subtype 0 in BRCA?",
-      "跑 GO 富集",
+      "Run GO enrichment on differential genes",
     ],
   },
   {
     id: "bench",
     zh: "🏆 23 基线评测与预检",
-    en: "🏆 23-Baseline Benchmarks",
+    en: "🏆 23 Baselines",
     prompts: [
       "Evaluate my custom PAM50 prediction file against the 23 official baselines",
       "Evaluate imputation baselines on Imp-BRCA across 30%, 50% and 70% missing rates",
-      "预检 GBM 的多组学样本交集与标签可用性",
+      "Audit GBM multi-omics sample overlap and label usability",
     ],
   },
 ];
@@ -288,7 +316,7 @@ function ensureSessionsBooted() {
   };
   const demoLuad = {
     id: "sess-demo-luad",
-    title: "在 LUAD 上跑 SNF 多组学聚类，自动验证 KM 生存曲线并解读富集通路",
+    title: "Run SNF clustering on LUAD, verify KM survival stratification and interpret enriched pathways",
     cohort: "LUAD",
     view: "Top",
     tokens: [{ kind: "cohort", label: "LUAD" }, { kind: "view", label: "Top" }],
@@ -300,7 +328,7 @@ function ensureSessionsBooted() {
   };
   const demoGbm = {
     id: "sess-demo-gbm",
-    title: "预检 GBM 的多组学样本交集与标签可用性",
+    title: "Audit GBM multi-omics sample overlap and label usability",
     cohort: "GBM",
     view: "Top",
     tokens: [{ kind: "cohort", label: "GBM" }, { kind: "view", label: "Top" }],
@@ -318,7 +346,7 @@ function ensureSessionsBooted() {
 function stashCurrentSessionDom() {
   const cur = getActiveSession();
   if (!cur || !log) return;
-  cur.title = state.titleSource;
+  if (state.titleSource) cur.title = state.titleSource;
   const tokCohort = state.tokens.find((t) => t.kind === "cohort")?.label;
   const tokView = state.tokens.find((t) => t.kind === "view")?.label;
   if (tokCohort) cur.cohort = tokCohort;
@@ -399,7 +427,7 @@ function renderSessionSidebar() {
       const metaHtml = s.turnCount > 0 || stepCount > 0
         ? `<div class="session-card-meta">
             <span class="sess-ctx-tag">${escapeHtml(s.cohort)}</span>
-            ${stepCount > 0 ? `<span class="sess-step-tag">${state.lang === "zh" ? `${stepCount} 步分析` : `${stepCount} steps`}</span>` : ""}
+            ${stepCount > 0 ? `<span class="sess-step-tag">${state.lang === "zh" ? `${stepCount} 步分析` : (stepCount === 1 ? "1 step" : `${stepCount} steps`)}</span>` : ""}
           </div>`
         : "";
       const card = el(`<div class="session-card${isAct ? " active" : ""}" role="button" tabindex="0" data-sess-id="${s.id}">
@@ -701,6 +729,25 @@ function inferStageFromTurn(turn, explicitHint) {
   return "preflight";
 }
 
+const STAGE_SHORT_EN = {
+  preflight: "Sample Preflight",
+  paired_pca: "Paired & TSS PCA",
+  gene_corr: "Gene Correlation",
+  volcano: "Volcano DE",
+  cluster_km: "Clustering & Survival",
+  go_pathway: "GO Enrichment",
+  string_net: "STRING / KEGG PPI",
+  imputation: "Imputation Benchmark",
+  custom_eval: "Custom Model Eval",
+  clinical_dl: "Clinical Records",
+  matrix_dl: "Matrix Export",
+  auto_heal_r: "R Baseline Run",
+  compare: "Baseline Comparison",
+  diagnose: "Run Diagnosis",
+  labels: "Label Systems",
+  coverage: "Cohort Coverage",
+};
+
 const STAGE_SHORT_ZH = {
   preflight: "样本预检",
   paired_pca: "配对与批次 PCA",
@@ -771,7 +818,7 @@ function buildGuidedFollowups(turn, items = [], stageHint = null, cohortOverride
   const zh = state.lang === "zh";
 
   const doneTrail = [...completed]
-    .map((s) => (zh ? STAGE_SHORT_ZH[s] || s : s.replace(/_/g, " ")))
+    .map((s) => (zh ? STAGE_SHORT_ZH[s] || s : STAGE_SHORT_EN[s] || s.replace(/_/g, " ")))
     .join(" → ");
 
   const panel = el(`<section class="guided-next-panel" aria-label="${zh ? "下一步关联任务引导" : "Guided next tasks"}">
@@ -806,25 +853,109 @@ function buildGuidedFollowups(turn, items = [], stageHint = null, cohortOverride
 window.buildGuidedFollowups = buildGuidedFollowups;
 window.recordSessionUserTurn = recordSessionUserTurn;
 
+function renderSectionSubnav(pane, viewId) {
+  const zh = state.lang === "zh";
+  const groups = {
+    studies_group: {
+      match: ["studies", "overview"],
+      tabs: [
+        ["home", zh ? "← 队列选择总览" : "← Study Selector"],
+        ["studies", zh ? `单队列详情 (${state.selected})` : `Cohort Summary (${state.selected})`],
+        ["overview", zh ? "全库矩阵覆盖目录 (33 × 4)" : "Matrix Coverage Catalog"],
+      ],
+    },
+    analyze_group: {
+      match: ["query", "analysis", "runs"],
+      tabs: [
+        ["query", zh ? "单 / 双基因表达查询" : "Gene Expression & Correlation"],
+        ["analysis", zh ? "在线生信分析（15 项工具）" : "Bioinformatics Analysis (15 Tools)"],
+        ["runs", zh ? `任务运行记录 (${window.RUN_TOTALS.total})` : `Run History (${window.RUN_TOTALS.total})`],
+      ],
+    },
+    download_group: {
+      match: ["downloads", "resources"],
+      tabs: [
+        ["downloads", zh ? "多组学标准化矩阵下载" : "Multi-Omics Matrix Download"],
+        ["resources", zh ? "临床病历与先验网络资源（Clinical_Rec · STRING · KEGG）" : "Clinical EHR & STRING/KEGG Priors"],
+      ],
+    },
+  };
+  const found = Object.values(groups).find((g) => g.match.includes(viewId));
+  if (!found) return;
+  const bar = el('<nav class="section-subnav" aria-label="Section views"></nav>');
+  for (const [id, label] of found.tabs) {
+    const btn = el(`<button type="button" class="section-subnav-btn${id === viewId ? " active" : ""}">${escapeHtml(label)}</button>`);
+    btn.onclick = () => openView(id);
+    bar.append(btn);
+  }
+  pane.prepend(bar);
+}
+window.renderSectionSubnav = renderSectionSubnav;
+
+let floatingResumeDismissedKey = null;
+
+function updateFloatingResumePill() {
+  const host = document.getElementById("floating-resume-chat");
+  if (!host) return;
+  const agentHidden = document.body.classList.contains("agent-hidden");
+  if (!agentHidden) {
+    host.hidden = true;
+    return;
+  }
+  ensureSessionsBooted();
+  const activeSess = getActiveSession();
+  const targetSess = (activeSess && activeSess.turnCount > 0 && activeSess.title)
+    ? activeSess
+    : sessionStore.list.find((s) => !s.presetKind && s.turnCount > 0 && s.title) || null;
+  if (!targetSess) {
+    host.hidden = true;
+    host.replaceChildren();
+    return;
+  }
+  const dismissKey = `${targetSess.id}:${targetSess.turnCount}`;
+  if (floatingResumeDismissedKey === dismissKey) {
+    host.hidden = true;
+    return;
+  }
+  const zh = state.lang === "zh";
+  const translatedTitle = tr(targetSess.title);
+  const pill = el(`<div class="floating-resume-pill">
+    <button type="button" class="floating-resume-main" aria-label="${zh ? "回到刚才的对话" : "Resume conversation"}">
+      <span class="floating-resume-ico" aria-hidden="true">
+        <svg viewBox="0 0 16 16" width="15" height="15"><path fill="currentColor" d="M2.5 2h11A1.5 1.5 0 0 1 15 3.5v7A1.5 1.5 0 0 1 13.5 12H6.2l-3.1 2.4A.5.5 0 0 1 2.3 14v-2A1.5 1.5 0 0 1 1 10.5v-7A1.5 1.5 0 0 1 2.5 2Z"/></svg>
+        <i class="live-dot"></i>
+      </span>
+      <span class="floating-resume-copy">
+        <strong>${zh ? "回到刚才的对话" : "Resume Chat"}</strong>
+        <small>${escapeHtml(targetSess.cohort)} · ${escapeHtml(translatedTitle)}</small>
+      </span>
+      <span class="floating-resume-arrow" aria-hidden="true">→</span>
+    </button>
+    <button type="button" class="floating-resume-close" title="${zh ? "暂时收起" : "Dismiss"}" aria-label="${zh ? "暂时收起" : "Dismiss"}">×</button>
+  </div>`);
+  $(".floating-resume-main", pill).onclick = () => {
+    if (sessionStore.activeId !== targetSess.id) {
+      switchToSession(targetSess.id);
+    }
+    openHelixConversation();
+  };
+  $(".floating-resume-close", pill).onclick = (e) => {
+    e.stopPropagation();
+    floatingResumeDismissedKey = dismissKey;
+    host.hidden = true;
+  };
+  host.replaceChildren(pill);
+  host.hidden = false;
+}
+window.updateFloatingResumePill = updateFloatingResumePill;
+
 function syncAgentPlacement() {
   ensureSessionsBooted();
   const panel = document.getElementById("helix-panel");
   const isEmpty = Boolean(log && log.querySelector(".home"));
   if (panel) panel.classList.toggle("is-empty", isEmpty);
-
-  const open = !document.body.classList.contains("agent-hidden");
-  const toggle = $(".agent-toggle");
-  if (toggle) {
-    toggle.setAttribute("aria-expanded", String(open));
-    const label = $(".agent-toggle-label", toggle);
-    if (label) {
-      const hasThread = Boolean(window.state?.titleSource) && !isEmpty;
-      const key = open ? "Back to portal" : hasThread ? "Resume conversation" : "Start conversation";
-      label.dataset.i18n = key;
-      label.textContent = tr(key);
-    }
-  }
   renderSessionSidebar();
+  updateFloatingResumePill();
 }
 
 function openHelixConversation(prefillText) {
@@ -880,23 +1011,23 @@ function renderLanding(pane) {
       <h1>MLOmics ${state.lang === "zh" ? "多组学癌症研究数据库" : "Cancer Multi-Omics Portal"}</h1>
       <p class="cbio-center-sub">${state.lang === "zh"
         ? "跨 33 个 TCGA 癌种已完成患者样本对齐、质控标准化与临床生存关联——免去繁琐的数据清洗，支持自然语言一键分析或按队列检索下载"
-        : "Pre-aligned patient profiles, standardized multi-omics matrices and executable benchmarks across 33 TCGA cancers — ask in plain language or browse by organ system"}</p>
+        : "Pre-aligned patient profiles, standardized multi-omics matrices and executable benchmarks across 33 TCGA cancers — ask in plain language or browse below."}</p>
 
       <div class="cbio-stat-strip">
-        <span><strong>${t.cancers}</strong> ${tr("Cancer cohorts")}</span>
+        <span><strong>${t.cancers}</strong> ${tr("Cancers")}</span>
         <i></i>
-        <span><strong>${fmt(t.tumourPatients)}</strong> ${tr("Tumour patients")} <small>(${fmt(t.pairedPatients)} ${state.lang === "zh" ? "配对正常" : "paired normal"})</small></span>
+        <span><strong>${fmt(t.tumourPatients)}</strong> ${tr("Tumour patients")} <small>(${fmt(t.pairedPatients)} ${state.lang === "zh" ? "配对正常" : "paired"})</small></span>
         <i></i>
-        <span><strong>${window.OMICS.length}</strong> ${tr("Molecular omics layers")}</span>
+        <span><strong>${window.OMICS.length}</strong> ${tr("Omics layers")}</span>
         <i></i>
-        <span><strong>${t.tasks}</strong> ${tr("Standardized benchmarks")} <small>(${t.baselines} ${state.lang === "zh" ? "基线" : "baselines"})</small></span>
+        <span><strong>${t.tasks}</strong> ${tr("Benchmarks")} <small>(23 ${state.lang === "zh" ? "基线" : "baselines"})</small></span>
       </div>
 
       <form class="center-chat-box" id="hero-chat-form" autocomplete="off">
         <svg class="center-chat-ico" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M2.5 2h11A1.5 1.5 0 0 1 15 3.5v7A1.5 1.5 0 0 1 13.5 12H6.2l-3.1 2.4A.5.5 0 0 1 2.3 14v-2A1.5 1.5 0 0 1 1 10.5v-7A1.5 1.5 0 0 1 2.5 2Z"/></svg>
-        <input type="text" id="hero-chat-input" placeholder="${tr("Ask Helix anything — e.g. query ESR1 in BRCA, run LUAD clustering + KM survival, or download matrices…")}" aria-label="Ask Helix">
+        <input type="text" id="hero-chat-input" placeholder="${tr("Ask about a cancer, gene or analysis (e.g. BRCA ESR1, LUAD clustering)…")}" aria-label="Ask Helix">
         <button type="submit" class="center-chat-submit" id="start-helix-cta">
-          <span>${tr("Start Conversation with Helix")}</span>
+          <span>${tr("Start Chat")}</span>
           <span aria-hidden="true">→</span>
         </button>
       </form>
@@ -911,14 +1042,14 @@ function renderLanding(pane) {
         <div class="cbio-study-box">
           <div class="cbio-box-header">
             <div class="cbio-box-title">
-              <strong>${tr("Select Studies for Exploration & Analysis:")}</strong>
+              <strong>${tr("Select Cancer Studies:")}</strong>
               <span class="cbio-study-count" id="cbio-study-count"></span>
             </div>
             <div class="cbio-box-controls">
               <select id="cbio-omics-filter" aria-label="${tr("Molecular data")}">
                 <option value="all">${tr("All 6 omics types")}</option>
               </select>
-              <input type="search" id="cbio-study-search" placeholder="${tr("Search cancer name or code (e.g. BRCA, lung)…")}" aria-label="${tr("Search cancer name or code (e.g. BRCA, lung)…")}">
+              <input type="search" id="cbio-study-search" placeholder="${tr("Search cohort (e.g. BRCA, lung)…")}" aria-label="${tr("Search cohort (e.g. BRCA, lung)…")}">
             </div>
           </div>
 
@@ -941,11 +1072,12 @@ function renderLanding(pane) {
             <datalist id="cbio-gene-datalist">
               <option value="ESR1"><option value="TP53"><option value="BRCA1"><option value="PIK3CA"><option value="GREB1"><option value="GATA3">
             </datalist>
-            <button type="submit" class="cbio-cta-lg">🔍 ${tr("Query By Gene")}</button>
+            <button type="submit" class="cbio-cta-lg">🔍 ${tr("Query Gene")}</button>
           </form>
           <span class="cbio-or">OR</span>
-          <button type="button" class="cbio-cta-lg" id="cbio-explore-btn">📊 ${tr("Explore Study Summary")}</button>
-          <button type="button" class="cbio-quiet-action" id="cbio-download-btn">${tr("Download Matrices")}</button>
+          <button type="button" class="cbio-cta-lg" id="cbio-explore-btn">📊 ${tr("Study Summary")}</button>
+          <button type="button" class="cbio-quiet-action" id="cbio-download-btn">${tr("Download")}</button>
+          <button type="button" class="cbio-quiet-action" id="cbio-catalog-btn">${tr("Catalog")}</button>
         </div>
       </section>
 
@@ -954,20 +1086,20 @@ function renderLanding(pane) {
           <h2>${tr("Platform Capabilities")}</h2>
           <ul class="cbio-flat-cats">
             <li>
-              <button type="button" class="flat-cat-title" data-goto-view="downloads">${tr("1. Multi-Omics Matrices & Batch Download")} →</button>
+              <button type="button" class="flat-cat-title" data-goto-view="downloads">${tr("1. Multi-Omics Matrix Download")}&nbsp;→</button>
               <p>${state.lang === "zh" ? "6 类组学 · 4 种标准化矩阵视图，免清洗导出 CSV。" : "6 molecular layers in 4 standardized views, ready as clean CSVs."}</p>
             </li>
             <li>
-              <button type="button" class="flat-cat-title" data-goto-view="query">${tr("2. Gene Expression & Correlation Query")} →</button>
+              <button type="button" class="flat-cat-title" data-goto-view="query">${tr("2. Gene Expression & Correlation")}&nbsp;→</button>
               <p>${state.lang === "zh" ? "检索单/双基因逐样本分布、统计量与相关性散点图。" : "Per-sample distribution, quantiles and gene-pair Pearson correlation."}</p>
             </li>
             <li>
-              <button type="button" class="flat-cat-title" data-goto-view="analysis">${tr("3. Zero-Code Bioinformatics Analysis (15 Tools)")} →</button>
+              <button type="button" class="flat-cat-title" data-goto-view="analysis">${tr("3. Online Bioinformatics (15 Tools)")}&nbsp;→</button>
               <p>${state.lang === "zh" ? "火山图、GO/KEGG 富集、四组学热图与 KM 生存曲线。" : "Volcano, GO/KEGG enrichment, multi-omics heatmaps & KM survival."}</p>
             </li>
             <li>
-              <button type="button" class="flat-cat-title" data-goto-view="benchmark">${tr("4. Multi-Omics ML Benchmarks (13 Tasks)")} →</button>
-              <p>${state.lang === "zh" ? "4 大赛道 20 种官方基线榜单与自定义模型上传验分。" : "4 tracks, 20 official baselines and custom prediction scoring."}</p>
+              <button type="button" class="flat-cat-title" data-goto-view="benchmark">${tr("4. ML Benchmarks (13 Tasks)")}&nbsp;→</button>
+              <p>${state.lang === "zh" ? "4 大赛道 23 种官方基线榜单与自定义模型上传验分。" : "4 tracks, 23 official baselines and custom prediction scoring."}</p>
             </li>
           </ul>
         </div>
@@ -1008,10 +1140,10 @@ function renderLanding(pane) {
 
   // Populate centered quick-try example chips
   const quickTryChips = [
-    ["LUAD clustering + KM survival", EXAMPLE_QUERIES[0]],
-    ["Imp-BRCA 30/50/70% missingness", EXAMPLE_QUERIES[1]],
-    ["Score my custom predictions", EXAMPLE_QUERIES[2]],
-    ["BRCA ESR1 & GREB1 correlation", EXAMPLE_QUERIES[3]],
+    ["LUAD SNF + KM survival", EXAMPLE_QUERIES[0]],
+    ["Imp-BRCA 30/50/70%", EXAMPLE_QUERIES[1]],
+    ["Score custom model", EXAMPLE_QUERIES[2]],
+    ["BRCA ESR1 & GREB1", EXAMPLE_QUERIES[3]],
   ];
   const examplesRow = $("#cbio-examples", page);
   for (const [shortLabel, qKey] of quickTryChips) {
@@ -1035,7 +1167,9 @@ function renderLanding(pane) {
 
   function updateSelectedBar() {
     const current = window.COHORT_BY_ID[state.selected] || window.COHORT_BY_ID.BRCA;
-    $("#cbio-selected-summary", page).textContent = `${current.id} · ${tr(current.name)} (${tr("{n} samples", { n: fmt(current.samples) })})`;
+    $("#cbio-selected-summary", page).textContent = state.lang === "zh"
+      ? `${current.id} · ${tr(current.name)} (${fmt(current.samples)} 例)`
+      : `${current.id} (${fmt(current.samples)} samples)`;
     page.querySelectorAll(".cbio-study-row").forEach((row) => {
       const active = row.dataset.cohort === current.id;
       row.classList.toggle("selected", active);
@@ -1051,7 +1185,7 @@ function renderLanding(pane) {
     const totalSamples = matches.reduce((sum, c) => sum + c.samples, 0);
     const isUnfiltered = landingState.organ === "all" && landingState.quick === "all" && landingState.omics === "all" && !landingState.search.trim();
     $("#cbio-study-count", page).textContent = isUnfiltered
-      ? tr("{c} studies available ({s} tumour samples)", { c: matches.length, s: fmt(totalSamples) })
+      ? tr("{c} studies ({s} samples)", { c: matches.length, s: fmt(totalSamples) })
       : tr("{c} matching studies ({s} samples)", { c: matches.length, s: fmt(totalSamples) });
 
     quickBox.querySelectorAll(".cbio-pill").forEach((btn) => {
@@ -1078,7 +1212,7 @@ function renderLanding(pane) {
     };
 
     addOrganBtn("all", "All Cancer Studies", pool.length);
-    addOrganBtn("featured", "Featured Benchmark Studies", pool.filter((c) => FEATURED_BENCHMARK_CODES.has(c.id)).length);
+    addOrganBtn("featured", "Featured Benchmarks", pool.filter((c) => FEATURED_BENCHMARK_CODES.has(c.id)).length);
     for (const group of ORGAN_GROUPS) {
       const count = pool.filter((c) => group.codes.includes(c.id)).length;
       addOrganBtn(group.id, group.label, count);
@@ -1155,7 +1289,7 @@ function renderLanding(pane) {
       heroInput.value = "";
       startTaskFromPortal(typed);
     } else {
-      startTaskFromPortal("");
+      openHelixConversation();
     }
   };
 
@@ -1193,6 +1327,8 @@ function renderLanding(pane) {
 
   $("#cbio-explore-btn", page).onclick = () => openView("studies");
   $("#cbio-download-btn", page).onclick = () => openDownloadsForCohort(state.selected);
+  const catalogBtn = $("#cbio-catalog-btn", page);
+  if (catalogBtn) catalogBtn.onclick = () => openView("overview");
 
   page.querySelectorAll("[data-goto-view]").forEach((btn) => {
     btn.onclick = () => openView(btn.dataset.gotoView);
@@ -1503,6 +1639,7 @@ function atlasHome() {
 }
 
 function showAgent(open) {
+  if (open) floatingResumeDismissedKey = null;
   document.body.classList.toggle("agent-hidden", !open);
   syncAgentPlacement();
 }
@@ -1512,18 +1649,9 @@ function resetToNewConversation() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  const toggle = $(".agent-toggle");
-  if (toggle) {
-    toggle.onclick = () => {
-      const open = document.body.classList.contains("agent-hidden");
-      showAgent(open);
-      if (open) input.focus();
-    };
-  }
   document.querySelectorAll(".close-agent").forEach((closeBtn) => {
     closeBtn.onclick = () => {
       showAgent(false);
-      $(".agent-toggle")?.focus();
     };
   });
   const newChatBtn = document.getElementById("new-chat-btn");
@@ -1539,12 +1667,6 @@ document.addEventListener("DOMContentLoaded", () => {
       railToggle.setAttribute("aria-expanded", String(!collapsed));
     };
   }
-  document.addEventListener("click", (e) => {
-    const more = document.querySelector(".nav-more");
-    if (more && more.open && (!e.target.closest(".nav-more") || e.target.closest(".nav-more-menu a"))) {
-      more.open = false;
-    }
-  });
 });
 
 const atlasPages = {

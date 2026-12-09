@@ -1059,7 +1059,7 @@ function paperAgentRoute(text) {
   }
 
   // 6. Multi-Omics R+M+D Intersection & Rare-Class Preflight Audit (Fig. 3b, 3e, 5e)
-  if (/^\/preflight|预检|交集.*可用|样本交集|稀有亚型|最小类/i.test(t)) {
+  if (/^\/preflight|预检|交集.*可用|样本交集|稀有亚型|最小类|preflight|sample overlap|label usability|rare class/i.test(t)) {
     return () => scenarioIntersectionPreflight(text);
   }
 

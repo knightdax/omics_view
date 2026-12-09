@@ -8,36 +8,22 @@
 </head><body class="agent-hidden">
 <div class="app">
 <header class="mast">
-  <a class="brand" href="#home" data-open="home" aria-label="MLOmics Atlas">
+  <a class="brand" href="#home" data-open="home" aria-label="MLOmics">
     <span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
     <span class="brand-text">
-      <span class="brand-line">MLOmics <span class="brand-atlas">Atlas</span></span>
-      <small class="brand-sub" data-i18n="FOR MULTI-OMICS CANCER RESEARCH">FOR MULTI-OMICS CANCER RESEARCH</small>
+      <span class="brand-line">MLOmics</span>
+      <small class="brand-sub" data-i18n="CANCER MULTI-OMICS PORTAL">CANCER MULTI-OMICS PORTAL</small>
     </span>
   </a>
 
   <nav class="nav" id="nav" aria-label="Primary">
-    <a class="active" href="#" data-view="home"><span data-i18n="Portal overview">Overview</span></a>
-    <a href="#" data-view="studies"><span data-i18n="Cohort details">Cohort details</span></a>
-    <a href="#" data-view="query"><span data-i18n="Query">Query</span></a>
-    <a href="#" data-view="analysis"><span data-i18n="Analysis">Analysis</span></a>
+    <a class="active" href="#" data-view="home"><span data-i18n="Studies">Studies</span></a>
+    <a href="#" data-view="query"><span data-i18n="Analyze">Analyze</span></a>
     <a href="#" data-view="benchmark"><span data-i18n="Benchmark">Benchmark</span></a>
-    <a href="#" data-view="downloads"><span data-i18n="Downloads">Downloads</span></a>
-    <details class="nav-more">
-      <summary><span data-i18n="More">More</span> ▾</summary>
-      <div class="nav-more-menu">
-        <a href="#" data-view="overview"><span data-i18n="Data catalog">Data catalog</span></a>
-        <a href="#" data-view="resources"><span data-i18n="Resources">Resources</span></a>
-        <a href="#" data-view="runs"><span data-i18n="Runs">Runs</span></a>
-      </div>
-    </details>
+    <a href="#" data-view="downloads"><span data-i18n="Download">Download</span></a>
   </nav>
 
   <div class="mast-tools">
-    <button class="agent-toggle" type="button" aria-expanded="false" aria-controls="helix-panel">
-      <svg class="chat-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M2.5 2h11A1.5 1.5 0 0 1 15 3.5v7A1.5 1.5 0 0 1 13.5 12H6.2l-3.1 2.4A.5.5 0 0 1 2.3 14v-2A1.5 1.5 0 0 1 1 10.5v-7A1.5 1.5 0 0 1 2.5 2Z"/></svg>
-      <span class="agent-toggle-label" data-i18n="Start conversation">Start conversation</span>
-    </button>
     <div class="lang" id="lang" role="group">
       <button type="button" data-lang="en">EN</button>
       <button type="button" data-lang="zh">中文</button>
@@ -125,6 +111,7 @@
     </div>
   </div>
 </aside>
+<div id="floating-resume-chat" class="floating-resume-wrap" hidden></div>
 </div>
 <script src="data.js"></script><script src="volcano.js"></script><script src="i18n.js"></script><script src="atlas.js"></script><script src="app.js"></script><script src="workflows.js"></script><script src="paper-workflows.js"></script>
 </body></html>

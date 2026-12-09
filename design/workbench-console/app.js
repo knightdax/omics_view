@@ -67,12 +67,32 @@ const input = $("#input");
 
 /* ---------- Workspace ---------- */
 
+const NAV_GROUP_OF = {
+  home: "home",
+  studies: "home",
+  overview: "home",
+  query: "query",
+  analysis: "query",
+  runs: "query",
+  benchmark: "benchmark",
+  downloads: "downloads",
+  resources: "downloads",
+};
+
+function navGroupForView(id) {
+  if (NAV_GROUP_OF[id]) return NAV_GROUP_OF[id];
+  if (id && (id.startsWith("task-") || id === "compare")) return "benchmark";
+  if (id && (id === "volcano" || id === "go" || id.startsWith("job-") || id.startsWith("run-") || id.startsWith("pipeline-") || id === "fig5d-pca")) return "query";
+  if (id === "labels") return "downloads";
+  return "home";
+}
+
 function renderTabs() {
   const tabs = $("#tabs");
   tabs.innerHTML = "";
-  const isNavView = (id) => Boolean(document.querySelector(`#nav [data-view="${CSS.escape(id)}"]`));
+  const isNavView = (id) => Boolean(NAV_GROUP_OF[id]);
   const artifacts = state.tabs.filter((tab) => !isNavView(tab.id));
-  if (!artifacts.length) {
+  if (!artifacts.length || state.active === "home") {
     tabs.hidden = true;
     return;
   }
@@ -118,12 +138,10 @@ function showTab(id) {
     if (id === "benchmark" && typeof atlasBenchmark === "function") atlasBenchmark(pane);
     if (id === "analysis" && typeof atlasAnalysis === "function") atlasAnalysis(pane);
     if (id === "resources" && typeof atlasResources === "function") atlasResources(pane);
+    if (typeof window.renderSectionSubnav === "function") window.renderSectionSubnav(pane, id);
   }
-  if (document.querySelector(`#nav [data-view="${CSS.escape(id)}"]`)) {
-    document.querySelectorAll("#nav a").forEach(link => link.classList.toggle("active",link.dataset.view === id));
-    const more = document.querySelector(".nav-more");
-    if (more) more.classList.toggle("has-active", Boolean(more.querySelector(`a[data-view="${CSS.escape(id)}"]`)));
-  }
+  const activeGroup = navGroupForView(id);
+  document.querySelectorAll("#nav a").forEach((link) => link.classList.toggle("active", link.dataset.view === activeGroup));
   if (typeof syncAgentPlacement === "function") syncAgentPlacement(id);
 }
 
@@ -1253,7 +1271,8 @@ const VIEWS = {
 function openView(id) {
   if (!state.busy && typeof showAgent === "function") showAgent(false);
   state.lastNavView = id;
-  document.querySelectorAll("#nav a").forEach((link) => link.classList.toggle("active", link.dataset.view === id));
+  const activeGroup = navGroupForView(id);
+  document.querySelectorAll("#nav a").forEach((link) => link.classList.toggle("active", link.dataset.view === activeGroup));
   const [title, render] = VIEWS[id];
   if (!state.tabs.some((tab) => tab.id === id)) state.tabs.push({ id, title, render });
   showTab(id);
@@ -1642,6 +1661,7 @@ $("#nav").addEventListener("click", (event) => {
   const link = event.target.closest("[data-view]");
   if (!link) return;
   event.preventDefault();
+  if (typeof showAgent === "function") showAgent(false);
   openView(link.dataset.view);
 });
 
@@ -1671,5 +1691,9 @@ document.addEventListener("click", (event) => {
     document.querySelector(".context-menu")?.remove();
   }
   const opener = event.target.closest("[data-open]");
-  if (opener) openView(opener.dataset.open);
+  if (opener) {
+    if (opener.classList.contains("brand")) event.preventDefault();
+    if (typeof showAgent === "function") showAgent(false);
+    openView(opener.dataset.open);
+  }
 });
