@@ -135,6 +135,13 @@ function renderQuery(pane) {
       </div>
       <div class="query-row second">
         <label class="wide">${tr("Second feature, for correlation")}<input id="q-gene2" list="q-gene-list" value="${queryState.gene2}" /></label>
+        <label class="wide">${state.lang === "zh" ? "RNA 定量与基因集规格 (Fig. 2a)" : "RNA variant & feature key (Fig. 2a)"}
+          <select id="q-rna-variant">
+            <option value="tpm_all">${state.lang === "zh" ? "全基因 (59,427) · log2(TPM+1) [默认]" : "All genes (59,427) · log2(TPM+1) [default]"}</option>
+            <option value="tpm_pc">${state.lang === "zh" ? "蛋白编码 Gene PC (19,938) · log2(TPM+1)" : "Protein-coding Gene PC (19,938) · log2(TPM+1)"}</option>
+            <option value="fpkm_all">${state.lang === "zh" ? "全基因 (59,427) · log2(FPKM+1) [可选]" : "All genes (59,427) · log2(FPKM+1) [optional]"}</option>
+          </select>
+        </label>
       </div>
     </article>`);
 
@@ -337,9 +344,9 @@ function publishedFiles() {
     const categories = cohort.omics.split(" ");
     for (const view of window.VIEWS) {
       if (view === "Normal" && !cohort.normal) continue;
-      const list = view === "Normal" ? ["Gene"] : categories;
+      const list = view === "Normal" ? (cohort.normalOmics || ["Gene"]) : categories;
       for (const category of list) {
-        const features = featureCount(view === "Normal" ? window.FEATURES.Normal.Gene : window.FEATURES[view][category]);
+        const features = featureCount(view === "Normal" ? window.FEATURES.Full[category] : window.FEATURES[view][category]);
         if (!features) continue;
         files.push({
           id: cohort.id + "|" + view + "|" + category,
@@ -364,12 +371,17 @@ function formatBytes(bytes) {
 }
 
 function visibleFiles() {
-  const q = downloadFilter.search.trim().toLowerCase();
-  return publishedFiles().filter((file) =>
-    (downloadFilter.cohort === "all" || file.cohort === downloadFilter.cohort) &&
-    (downloadFilter.view === "all" || file.view === downloadFilter.view) &&
-    (downloadFilter.category === "all" || file.category === downloadFilter.category) &&
-    (!q || file.id.toLowerCase().includes(q)));
+  const raw = downloadFilter.search.trim().toLowerCase();
+  const aliasCohort = Object.entries(COHORT_ALIASES).find(([k]) => k.toLowerCase() === raw)?.[1]?.toLowerCase();
+  const q = aliasCohort || (raw === "original" ? "full" : raw === "methy" ? "methyl" : raw === "mrna" ? "gene" : raw);
+  return publishedFiles().filter((file) => {
+    const paperTags = (window.PAPER_DATASETS?.[file.cohort] || []).join(" ").toLowerCase();
+    return (downloadFilter.cohort === "all" || file.cohort === downloadFilter.cohort) &&
+      (!downloadFilter.cohorts || downloadFilter.cohorts.includes(file.cohort)) &&
+      (downloadFilter.view === "all" || file.view === downloadFilter.view) &&
+      (downloadFilter.category === "all" || file.category === downloadFilter.category) &&
+      (!q || file.id.toLowerCase().includes(q) || paperTags.includes(raw));
+  });
 }
 
 function renderDownloadsWorkflow(pane) {
@@ -378,11 +390,12 @@ function renderDownloadsWorkflow(pane) {
   const controls = el(`
     <article class="panel">
       <header class="panel-head"><div><h2>${tr("File selection")}</h2><p>${tr("One row per cohort, view and category. Sizes are estimated from the published feature counts.")}</p></div></header>
+      <div class="preset-bundles" id="d-presets"></div>
       <div class="filter-row">
         <label>${tr("Cohort")}<select id="d-cohort"></select></label>
         <label>${tr("View")}<select id="d-view"></select></label>
         <label>${tr("Category")}<select id="d-category"></select></label>
-        <label class="wide">${tr("Search")}<input id="d-search" placeholder="${tr("BRCA or Methyl")}" value="${escapeHtml(downloadFilter.search)}" /></label>
+        <label class="wide">${tr("Search")}<input id="d-search" placeholder="${tr("BRCA, GS-BRCA, Imp-LGG, Original or Methyl")}" value="${escapeHtml(downloadFilter.search)}" /></label>
         <button class="btn ghost small" type="button" id="d-select">${tr("Select visible")}</button>
         <button class="btn ghost small" type="button" id="d-clear">${tr("Clear")}</button>
       </div>
@@ -487,6 +500,16 @@ function renderDownloadsWorkflow(pane) {
   };
 
   pane.append(controls, cartPanel, listPanel);
+  if (typeof mountDownloadPresets === "function") {
+    mountDownloadPresets($("#d-presets", controls), () => {
+      cohortSelect.value = downloadFilter.cohort;
+      viewSelect.value = downloadFilter.view;
+      categorySelect.value = downloadFilter.category;
+      $("#d-search", controls).value = downloadFilter.search;
+      refreshList();
+      refreshCart();
+    });
+  }
   refreshCart();
   refreshList();
 
@@ -547,29 +570,54 @@ function renderAnalysisForm(pane, toolId) {
         <label>${tr("Cohort")}<select id="a-cohort"></select></label>
         <label>${tr("View")}<select id="a-view"></select></label>
         <label>${tr("Category")}<select id="a-category"></select></label>
-        ${GENE_TOOLS.has(toolId) ? `<label class="wide">${tr("Genes")}<input id="a-genes" value="ESR1, GREB1" /></label>` : ""}
-        ${toolId === "Volcano plot" || toolId === "KEGG enrichment" ? `<label>${tr("Contrast")}<select id="a-contrast"><option>1 vs 0</option><option>2 vs 0</option><option>3 vs 0</option><option>4 vs 0</option></select></label>` : ""}
+        ${GENE_TOOLS.has(toolId) ? `<label class="wide">${tr("Genes")}<input id="a-genes" value="ESR1, GREB1, TP53" /></label>` : ""}
+        ${toolId === "Volcano plot" || toolId === "KEGG enrichment" || toolId === "GO enrichment" || toolId === "GSEA" || toolId === "Pathway analysis" ? `<label class="wide">${tr("Subtype contrast")}<select id="a-contrast"></select></label>` : ""}
         ${GENE_TOOLS.has(toolId) ? `<label>${tr("Adjusted p")}<input id="a-p" value="0.05" /></label>` : ""}
         ${CLUSTER_TOOLS.has(toolId) ? `<label>${tr("Clusters")}<input id="a-k" value="3" /></label>` : ""}
       </div>
       <div class="param-actions">
         <button class="btn solid small" type="button" id="a-run">${tr("Submit run")}</button>
-        <span class="muted small-note">${tr("A job appears in Runs with its log and artifacts.")}</span>
+        <button class="btn small" type="button" id="a-helix">${tr("Let Helix run & interpret")}</button>
+        <span class="muted small-note">${tr("Renders interactive chart, summary and downloadable artifacts.")}</span>
       </div>
     </article>`);
 
   const cohortSelect = $("select#a-cohort", panel);
-  for (const c of window.COHORTS) cohortSelect.append(el(`<option value="${c.id}">${c.id}</option>`));
+  for (const c of window.COHORTS) cohortSelect.append(el(`<option value="${c.id}">${c.id} · ${tr(c.name)}</option>`));
   cohortSelect.value = window.COHORT_BY_ID[cohort] ? cohort : "BRCA";
 
+  const viewLabels = {
+    Top: tr("Top · High-variance subset (fast, recommended)"),
+    Aligned: tr("Aligned · Cross-cancer shared features"),
+    Full: tr("Full (Original) · Complete raw features"),
+    Normal: tr("Normal · Matched normal tissue"),
+  };
   const viewSelect = $("select#a-view", panel);
-  for (const v of window.VIEWS) viewSelect.append(el(`<option value="${v}">${v}</option>`));
+  for (const v of window.VIEWS) viewSelect.append(el(`<option value="${v}">${viewLabels[v] || v}</option>`));
+
+  const fillContrasts = () => {
+    const contrastSelect = $("select#a-contrast", panel);
+    if (!contrastSelect) return;
+    contrastSelect.replaceChildren();
+    const list = window.SUBTYPE_CONTRASTS?.[cohortSelect.value] || window.SUBTYPE_CONTRASTS?.DEFAULT || ["Subtype A vs Subtype B"];
+    for (const item of list) contrastSelect.add(new Option(tr(item), item));
+  };
+  fillContrasts();
+  cohortSelect.onchange = fillContrasts;
 
   const categorySelect = $("select#a-category", panel);
   for (const o of window.OMICS) categorySelect.append(el(`<option value="${o.id}">${tr(o.label)}</option>`));
   categorySelect.value = "Gene";
 
   pane.append(panel);
+
+  const helixBtn = $("#a-helix", panel);
+  if (helixBtn) {
+    helixBtn.onclick = () => {
+      selectCohort(cohortSelect.value);
+      send(`在 ${cohortSelect.value} 上运行 ${tr(tool)}`);
+    };
+  }
 
   $("#a-run", panel).onclick = () => {
     const params = {
@@ -594,6 +642,8 @@ function renderAnalysisForm(pane, toolId) {
 function renderBenchmarkForm(pane, task) {
   pane.append(el(`<div class="callout">${tr("The live portal submits this to the benchmark runner. The prototype records the job, its log and its artifacts.")}</div>`));
 
+  const isImpute = task.track === "reconstruction";
+  const isCluster = task.track === "subtyping";
   const panel = el(`
     <article class="panel">
       <header class="panel-head"><div><h2>${tr(task.name)}</h2><p>${task.cohortLabel} · ${task.metric}</p></div></header>
@@ -602,6 +652,8 @@ function renderBenchmarkForm(pane, task) {
         <label>${tr("View")}<select id="b-view"></select></label>
         <label>${tr("Category")}<select id="b-category"></select></label>
         <label>${tr("Method")}<select id="b-method"></select></label>
+        ${isImpute ? `<label>${tr("Missing rate")}<select id="b-missing"><option value="30%">30%</option><option value="50%" selected>50%</option><option value="70%">70%</option></select></label>` : ""}
+        ${isCluster ? `<label>${tr("Clusters")}<input id="b-k" value="${task.k || 3}" /></label>` : ""}
         <label>${tr("Epochs")}<input id="b-epochs" value="50" /></label>
         <label>${tr("Seed")}<input id="b-seed" value="2026" /></label>
       </div>
@@ -612,11 +664,11 @@ function renderBenchmarkForm(pane, task) {
     </article>`);
 
   const cohortSelect = $("select#b-cohort", panel);
-  for (const c of window.COHORTS) cohortSelect.append(el(`<option value="${c.id}">${c.id}</option>`));
+  for (const c of window.COHORTS) cohortSelect.append(el(`<option value="${c.id}">${c.id} · ${tr(c.name)}</option>`));
   cohortSelect.value = task.cohort && window.COHORT_BY_ID[task.cohort] ? task.cohort : "BRCA";
 
   const viewSelect = $("select#b-view", panel);
-  for (const v of window.VIEWS) viewSelect.append(el(`<option value="${v}">${v}</option>`));
+  for (const v of window.VIEWS) viewSelect.append(el(`<option value="${v}">${v === "Full" ? "Full (Original)" : v}</option>`));
   viewSelect.value = "Top";
 
   const categorySelect = $("select#b-category", panel);
@@ -624,8 +676,13 @@ function renderBenchmarkForm(pane, task) {
   categorySelect.value = "Gene";
 
   const methodSelect = $("select#b-method", panel);
-  task.official.forEach(([name]) => methodSelect.append(el(`<option value="${name}">${name}</option>`)));
-  (task.external || []).forEach(([name]) => methodSelect.append(el(`<option value="${name}">${name}</option>`)));
+  const upstreamGroup = isImpute ? "imputation" : isCluster ? "clustering" : task.track === "phenotype" ? "classification" : null;
+  const methodNames = new Set([
+    ...task.official.map(([name]) => name),
+    ...(task.external || []).map(([name]) => name),
+    ...window.METHODS.filter((m) => upstreamGroup && m.upstream === upstreamGroup).map((m) => m.id),
+  ]);
+  for (const name of methodNames) methodSelect.append(el(`<option value="${name}">${name}</option>`));
 
   pane.append(panel);
 
@@ -641,6 +698,8 @@ function renderBenchmarkForm(pane, task) {
       params: {
         view: viewSelect.value,
         category: categorySelect.value,
+        missing_rate: $("#b-missing", panel)?.value || "",
+        k: $("#b-k", panel)?.value || "",
         epochs: $("#b-epochs", panel).value,
         seed: $("#b-seed", panel).value,
         task: task.name,
@@ -737,6 +796,10 @@ function renderJob(pane, job) {
       </header>
       <table class="mini-table param-table"><tbody>${params}</tbody></table>
     </article>`));
+
+  if (typeof renderJobVisualPreview === "function") {
+    renderJobVisualPreview(pane, job);
+  }
 
   const logPanel = el(`
     <article class="panel">

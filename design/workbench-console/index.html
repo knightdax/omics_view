@@ -2,32 +2,61 @@
 <html lang="zh">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#233e58">
-  <title>MLOmics Atlas · Research Workspace</title>
+  <meta name="theme-color" content="#337ab7">
+  <title>MLOmics Atlas · 多组学癌症研究数据库</title>
   <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="atlas.css">
-</head><body>
+</head><body class="agent-hidden">
 <div class="app">
 <header class="mast">
-  <a class="brand" href="#overview" data-open="overview" aria-label="MLOmics Atlas"><span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span>MLOmics <span class="brand-atlas">Atlas</span></a>
-  <button class="agent-toggle" type="button" aria-expanded="true" aria-controls="helix-panel"><span data-i18n="Helix console">Helix console</span></button>
-  <div class="mast-tools"><span class="mock-label"><i></i><span data-i18n="Demo data">Demo data</span></span><div class="lang" id="lang" role="group">
-            <button type="button" data-lang="en">EN</button>
-            <button type="button" data-lang="zh">中文</button>
-          </div></div>
-</header>
-<div class="navigation"><nav class="nav" id="nav">
-        <a class="active" href="#" data-view="overview"><span data-i18n="Browse data">Browse data</span></a>
-        <a href="#" data-view="studies"><span data-i18n="Cohort details">Cohort details</span><em>33</em></a>
-        <a href="#" data-view="query"><span data-i18n="Query">Query</span></a>
-        <a href="#" data-view="benchmark"><span data-i18n="Benchmark">Benchmark</span><em>13</em></a>
-        <a href="#" data-view="analysis"><span data-i18n="Analysis">Analysis</span><em>15</em></a>
-        <a href="#" data-view="runs"><span data-i18n="Runs">Runs</span><em>54</em></a>
-        <a href="#" data-view="downloads"><span data-i18n="Downloads">Downloads</span></a>
+  <a class="brand" href="#home" data-open="home" aria-label="MLOmics Atlas">
+    <span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <span class="brand-text">
+      <span class="brand-line">MLOmics <span class="brand-atlas">Atlas</span></span>
+      <small class="brand-sub" data-i18n="FOR MULTI-OMICS CANCER RESEARCH">FOR MULTI-OMICS CANCER RESEARCH</small>
+    </span>
+  </a>
+
+  <nav class="nav" id="nav" aria-label="Primary">
+    <a class="active" href="#" data-view="home"><span data-i18n="Portal overview">Overview</span></a>
+    <a href="#" data-view="studies"><span data-i18n="Cohort details">Cohort details</span></a>
+    <a href="#" data-view="query"><span data-i18n="Query">Query</span></a>
+    <a href="#" data-view="analysis"><span data-i18n="Analysis">Analysis</span></a>
+    <a href="#" data-view="benchmark"><span data-i18n="Benchmark">Benchmark</span></a>
+    <a href="#" data-view="downloads"><span data-i18n="Downloads">Downloads</span></a>
+    <details class="nav-more">
+      <summary><span data-i18n="More">More</span> ▾</summary>
+      <div class="nav-more-menu">
+        <a href="#" data-view="overview"><span data-i18n="Data catalog">Data catalog</span></a>
         <a href="#" data-view="resources"><span data-i18n="Resources">Resources</span></a>
-      </nav></div>
-<main class="workspace"><nav class="tabs" id="tabs" aria-label="Open views"></nav><div class="pane" id="pane"></div></main>
+        <a href="#" data-view="runs"><span data-i18n="Runs">Runs</span></a>
+      </div>
+    </details>
+  </nav>
+
+  <div class="mast-tools">
+    <button class="agent-toggle" type="button" aria-expanded="false" aria-controls="helix-panel">
+      <svg class="chat-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M2.5 2h11A1.5 1.5 0 0 1 15 3.5v7A1.5 1.5 0 0 1 13.5 12H6.2l-3.1 2.4A.5.5 0 0 1 2.3 14v-2A1.5 1.5 0 0 1 1 10.5v-7A1.5 1.5 0 0 1 2.5 2Z"/></svg>
+      <span class="agent-toggle-label" data-i18n="Start conversation">Start conversation</span>
+    </button>
+    <div class="lang" id="lang" role="group">
+      <button type="button" data-lang="en">EN</button>
+      <button type="button" data-lang="zh">中文</button>
+    </div>
+  </div>
+</header>
+
+<main class="workspace"><nav class="tabs" id="tabs" aria-label="Open views" hidden></nav><div class="pane" id="pane"></div></main>
+
+<div class="agent-backdrop" id="agent-backdrop" hidden></div>
 <aside id="helix-panel" class="thread" aria-label="Helix Agent">
-<header class="agent-head"><div><strong>Helix</strong><small data-i18n="Research assistant">Research assistant</small></div><button type="button" id="tour" class="tour-btn" data-i18n="Command guide">Command guide</button><button type="button" class="close-agent" aria-label="Close Helix">×</button></header>
+<header class="agent-head">
+  <div><strong>Helix</strong><small data-i18n="Research assistant">Research assistant</small></div>
+  <div class="agent-head-actions">
+    <button type="button" id="toggle-dock" class="tour-btn" data-i18n="Dock to side">Dock to side</button>
+    <button type="button" id="tour" class="tour-btn" data-i18n="All capabilities">All capabilities</button>
+    <button type="button" class="close-agent" aria-label="Close Helix">×</button>
+  </div>
+</header>
 <div class="session-line"><details class="session-picker"><summary data-i18n="Sessions">Sessions</summary><div class="rail-section">
         <h6 data-i18n="Sessions">Sessions</h6>
         <button class="session active" data-session="new"><i class="dot run"></i><span data-i18n="New session">New session</span></button>
@@ -38,21 +67,28 @@
 <div class="log" id="log" role="log"></div>
 <form class="composer" id="composer" autocomplete="off">
   <div class="slash" id="slash" hidden></div>
-  <div class="tokens" id="tokens"></div>
-  <textarea id="input" rows="2" data-i18n-placeholder="Ask Helix…" placeholder="Ask Helix…"></textarea>
+  <textarea id="input" rows="2" data-i18n-placeholder="Describe a gene, cancer cohort or analysis goal…" placeholder="Describe a gene, cancer cohort or analysis goal…"></textarea>
   <div class="composer-foot">
-    <details class="command-menu">
-      <summary aria-label="Commands" data-i18n-title="Command guide">/</summary>
-      <div class="hints" id="hints"><button type="button">/query</button><button type="button">/run</button><button type="button">/download</button><button type="button">/analyze</button><button type="button">/compare</button><button type="button">/ingest</button></div>
-    </details>
-    <div class="autonomy" id="autonomy" data-i18n-title="How much Helix may do without asking" title="How much Helix may do without asking">
-            <button data-mode="ask" data-i18n="Ask first">Ask first</button>
-            <button data-mode="auto" class="active" data-i18n="Run plan">Run plan</button>
+    <details class="composer-advanced">
+      <summary data-i18n="Advanced options">Advanced options</summary>
+      <div class="advanced-popover">
+        <div class="tokens" id="tokens"></div>
+        <div class="advanced-row">
+          <details class="command-menu">
+            <summary aria-label="Commands" data-i18n-title="Command guide">/</summary>
+            <div class="hints" id="hints"><button type="button">/query</button><button type="button">/run</button><button type="button">/download</button><button type="button">/analyze</button><button type="button">/compare</button><button type="button">/ingest</button></div>
+          </details>
+          <div class="autonomy" id="autonomy" data-i18n-title="How much Helix may do without asking" title="How much Helix may do without asking">
+            <button type="button" data-mode="ask" data-i18n="Ask first">Ask first</button>
+            <button type="button" data-mode="auto" class="active" data-i18n="Run plan">Run plan</button>
           </div>
+        </div>
+      </div>
+    </details>
     <button class="btn solid small" type="submit" id="send"><span data-i18n="Send">Send</span> ↑</button>
   </div>
 </form>
 </aside>
 </div>
-<script src="data.js"></script><script src="volcano.js"></script><script src="i18n.js"></script><script src="atlas.js"></script><script src="app.js"></script><script src="workflows.js"></script>
+<script src="data.js"></script><script src="volcano.js"></script><script src="i18n.js"></script><script src="atlas.js"></script><script src="app.js"></script><script src="workflows.js"></script><script src="paper-workflows.js"></script>
 </body></html>

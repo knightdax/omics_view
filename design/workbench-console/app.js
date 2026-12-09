@@ -51,8 +51,9 @@ const state = {
     { kind: "cohort", label: "BRCA" },
     { kind: "view", label: "Top" },
   ],
-  tabs: [{ id: "overview", title: "Overview", render: renderOverview }],
-  active: "overview",
+  tabs: [{ id: "home", title: "Portal overview", render: renderLanding }],
+  active: "home",
+  lastNavView: "home",
 };
 window.state = state;
 
@@ -69,9 +70,30 @@ const input = $("#input");
 function renderTabs() {
   const tabs = $("#tabs");
   tabs.innerHTML = "";
-  for (const tab of state.tabs) {
-    const button = el(`<button class="tab${tab.id === state.active ? " active" : ""}">${tr(tab.title)}</button>`);
-    button.onclick = () => showTab(tab.id);
+  const isNavView = (id) => Boolean(document.querySelector(`#nav [data-view="${CSS.escape(id)}"]`));
+  const artifacts = state.tabs.filter((tab) => !isNavView(tab.id));
+  if (!artifacts.length) {
+    tabs.hidden = true;
+    return;
+  }
+  tabs.hidden = false;
+  for (const tab of artifacts) {
+    const button = el(`<button type="button" class="tab${tab.id === state.active ? " active" : ""}"><span>${tr(tab.title)}</span><i class="tab-close" role="button" aria-label="${tr("Close")}">×</i></button>`);
+    button.onclick = (event) => {
+      if (event.target.closest(".tab-close")) {
+        event.stopPropagation();
+        state.tabs = state.tabs.filter((t) => t.id !== tab.id);
+        if (state.active === tab.id) {
+          const nextArtifact = [...state.tabs].reverse().find((t) => !isNavView(t.id));
+          if (nextArtifact) showTab(nextArtifact.id);
+          else openView(state.lastNavView || "home");
+        } else {
+          renderTabs();
+        }
+        return;
+      }
+      showTab(tab.id);
+    };
     tabs.append(button);
   }
   tabs.append(el('<span class="spacer"></span>'));
@@ -85,17 +107,24 @@ function showTab(id) {
   pane.scrollTop = 0;
   const tab = state.tabs.find((item) => item.id === id);
   if (tab) {
-    if (id !== "overview") {
+    if (id !== "overview" && id !== "home" && id !== "studies") {
       const head = el('<header class="view-title"><h1></h1></header>');
       $("h1", head).textContent = tr(tab.title);
       pane.append(head);
     }
     tab.render(pane);
     if (id === "overview") atlasOverview(pane);
+    if (id === "studies" && typeof atlasStudies === "function") atlasStudies(pane);
+    if (id === "benchmark" && typeof atlasBenchmark === "function") atlasBenchmark(pane);
+    if (id === "analysis" && typeof atlasAnalysis === "function") atlasAnalysis(pane);
+    if (id === "resources" && typeof atlasResources === "function") atlasResources(pane);
   }
   if (document.querySelector(`#nav [data-view="${CSS.escape(id)}"]`)) {
     document.querySelectorAll("#nav a").forEach(link => link.classList.toggle("active",link.dataset.view === id));
+    const more = document.querySelector(".nav-more");
+    if (more) more.classList.toggle("has-active", Boolean(more.querySelector(`a[data-view="${CSS.escape(id)}"]`)));
   }
+  if (typeof syncAgentPlacement === "function") syncAgentPlacement(id);
 }
 
 function openArtifact(id, title, render) {
@@ -199,7 +228,7 @@ function renderOverview(pane) {
 
 function coverageRow(c) {
   const cells = window.VIEWS.map((view) => {
-    const available = view === "Normal" ? (c.normal ? ["Gene"] : []) : c.omics.split(" ");
+    const available = view === "Normal" ? (c.normalOmics || (c.normal ? ["Gene"] : [])) : c.omics.split(" ");
     const indexed = c.indexed.includes(view);
     const squares = window.OMICS.map((o) => {
       const has = available.includes(o.id);
@@ -417,6 +446,10 @@ const PROMPTS = {
 };
 
 function route(text) {
+  if (typeof paperAgentRoute === "function") {
+    const matched = paperAgentRoute(text);
+    if (matched) return matched;
+  }
   const t = text.toLowerCase().trim();
 
   const track = t.match(/^\/track\s+(phenotype|subtyping|time-to-event|reconstruction)$/);
@@ -694,16 +727,36 @@ function inlineArtifact(turn, title, meta, body, open) {
 
 function taskEntries(task) {
   const rows = [];
-  for (const [method, score, sd] of task.official) {
-    rows.push({ method, family: familyOf(method), score, sd, kind: "official" });
+  for (const [method, score, sd, unranked] of task.official) {
+    rows.push({ method, family: familyOf(method), score, sd, kind: "official", unranked: Boolean(unranked) });
   }
   for (const [method, score, sd] of task.external || []) {
-    rows.push({ method, family: "external", score, sd, kind: "external" });
+    rows.push({ method, family: "external", score, sd, kind: "external", unranked: false });
+  }
+  for (const [method, score, sd] of task.custom || []) {
+    rows.push({ method, family: "custom", score, sd, kind: "custom", unranked: false });
   }
   rows.sort((a, b) => (task.higher ? b.score - a.score : a.score - b.score));
+
+  // Compute dense rank among ranked official entries (ties share a rank, per Fig. 6a caption)
+  const distinctOfficial = [];
+  for (const r of rows) {
+    if (r.kind === "official" && !r.unranked && !distinctOfficial.includes(r.score)) {
+      distinctOfficial.push(r.score);
+    }
+  }
+  const denseRankFor = (score) => {
+    let rank = 1;
+    for (const s of distinctOfficial) {
+      if (task.higher ? score >= s : score <= s) return rank;
+      rank += 1;
+    }
+    return rank;
+  };
+
   const localMap = Object.fromEntries(task.local || []);
-  rows.forEach((row, i) => {
-    row.rank = i + 1;
+  rows.forEach((row) => {
+    row.rank = row.unranked ? null : denseRankFor(row.score);
     row.local = localMap[row.method];
     if (row.local != null) {
       row.delta = task.higher ? row.local - row.score : row.score - row.local;
@@ -733,18 +786,23 @@ function rankBars(task) {
 function rankTable(task) {
   const table = el(`<table class="mini-table rank-table"><thead><tr>
     <th class="num">#</th><th>${tr("Method")}</th><th>${tr("Family")}</th>
-    <th class="num">${tr(task.metric)}</th><th class="num">s.d.</th><th class="num">${tr("Local")}</th><th class="num">Δ</th>
+    <th class="num">${tr(task.metric)}</th><th class="num">s.d.</th><th class="num">${tr("Local")}</th><th class="num">Δ</th><th>${tr("Code")}</th>
   </tr></thead><tbody></tbody></table>`);
   for (const row of taskEntries(task)) {
     const delta = row.delta == null ? "—" : (row.delta > 0 ? "+" : "") + f3(row.delta);
-    $("tbody", table).append(el(`<tr class="${row.kind === "external" ? "ext-row" : ""}">
-      <td class="num">${row.rank}</td>
-      <td>${row.kind === "external" ? '<i class="ext">◆</i> ' : ""}${row.method}</td>
+    const meta = window.METHOD_BY_ID?.[row.method];
+    const codeLink = meta?.code
+      ? `<a class="code-ext-link" href="${window.BENCHMARK_REPO}/tree/main/${meta.code}" target="_blank" rel="noopener">GitHub ↗</a>`
+      : '<span class="muted">—</span>';
+    $("tbody", table).append(el(`<tr class="${row.kind === "external" ? "ext-row" : row.kind === "custom" ? "custom-row" : ""}">
+      <td class="num">${row.rank ?? "○"}</td>
+      <td>${row.kind === "external" ? '<i class="ext">◆</i> ' : row.kind === "custom" ? '<i class="ext custom-star">★</i> ' : ""}${escapeHtml(row.method)}</td>
       <td class="muted">${row.family === "external" ? tr("external") : tr(row.family)}</td>
       <td class="num">${row.score.toFixed(3)}</td>
       <td class="num muted">${row.sd != null ? row.sd.toFixed(3) : "—"}</td>
       <td class="num${row.local != null ? "" : " muted"}">${row.local != null ? f3(row.local) : tr("not run")}</td>
       <td class="num${row.delta != null && row.delta < -0.05 ? " neg" : ""}">${delta}</td>
+      <td>${codeLink}</td>
     </tr>`));
   }
   return table;
@@ -1008,7 +1066,9 @@ async function scenarioLabels() {
   const turn = agentTurn();
   const byFamily = {};
   for (const label of window.LABELS) (byFamily[label.family] ||= []).push(label);
-  await say(turn, "The collection ships 25 label systems in three families. I'll list them with the class count and the number of labelled patients.");
+  await say(turn, state.lang === "zh"
+    ? "数据集共发布四个家族 29 套标签体系（24 套通过最小类 n ≥ 10 建模筛选，5 套含稀有小类）。下面列出类别数与有标签患者数："
+    : "The collection ships 29 label systems in four families (24 pass the minimum-class n ≥ 10 screen). Here they are:");
   const table = el('<table class="mini-table label-table"><thead><tr><th>Set</th><th>Cohort</th><th class="num">k</th><th class="num">Patients</th></tr></thead><tbody></tbody></table>');
   for (const family of Object.keys(byFamily)) {
     $("tbody", table).append(el(`<tr class="group"><td colspan="4">${tr(family)} · ${byFamily[family].length}</td></tr>`));
@@ -1123,8 +1183,9 @@ async function scenarioUnknown() {
 /* ---------- Workspace views ---------- */
 
 const VIEWS = {
-  overview: ["Overview", renderOverview],
-  studies: ["Studies", renderStudies],
+  home: ["Portal overview", renderLanding],
+  overview: ["Data catalog", renderOverview],
+  studies: ["Cohort details", renderStudies],
   query: ["Query", (pane) => renderQuery(pane)],
   benchmark: ["Benchmark", renderBenchmark],
   analysis: ["Analysis", renderAnalysis],
@@ -1134,6 +1195,7 @@ const VIEWS = {
 };
 
 function openView(id) {
+  state.lastNavView = id;
   document.querySelectorAll("#nav a").forEach((link) => link.classList.toggle("active", link.dataset.view === id));
   const [title, render] = VIEWS[id];
   if (!state.tabs.some((tab) => tab.id === id)) state.tabs.push({ id, title, render });
@@ -1252,14 +1314,28 @@ function openTaskTab(taskId) {
 
 function openLabelsTab() {
   openArtifact("labels", "Label systems", (pane) => {
-    pane.append(el(`<p class="note" style="margin:0 0 12px">${tr("25 label systems in three families. Every set passed the same screen: {screen}.", { screen: tr(window.LABEL_SCREEN) })}</p>`));
-    const table = el('<table class="mini-table label-table"><thead><tr><th>Set</th><th>Family</th><th>Cohort</th><th class="num">k</th><th class="num">Patients</th></tr></thead><tbody></tbody></table>');
+    const usableCount = window.LABELS.filter((l) => l.usable !== false).length;
+    pane.append(el(`<p class="note" style="margin:0 0 12px">${state.lang === "zh"
+      ? `四个家族共 ${window.LABELS.length} 套标签（覆盖 27 个癌种）：其中 <b>${usableCount} 套</b>满足最小亚型样本量 n ≥ 10 的分层建模标准，<b>${window.LABELS.length - usableCount} 套</b>含稀有小类（n &lt; 10，已标提示）。`
+      : `${window.LABELS.length} label systems in four families across 27 cancers: ${usableCount} pass the minimum-class screen (n ≥ 10), and ${window.LABELS.length - usableCount} contain rare classes (n < 10).`}</p>`));
+    const table = el(`<table class="mini-table label-table"><thead><tr><th>Set</th><th>${tr("Family")}</th><th>${tr("Cohort")}</th><th class="num">k</th><th class="num">${tr("Patients")}</th><th class="num">Min class</th><th>${tr("Status")}</th></tr></thead><tbody></tbody></table>`);
     for (const label of window.LABELS) {
-      $("tbody", table).append(el(`<tr><td><code>${label.set}</code></td><td class="muted">${tr(label.family)}</td><td>${label.cohort}</td><td class="num">${label.k}</td><td class="num">${fmt(label.n)}</td></tr>`));
+      const ok = label.usable !== false;
+      $("tbody", table).append(el(`<tr>
+        <td><code>${label.set}</code></td>
+        <td class="muted">${tr(label.family)}</td>
+        <td><b>${label.cohort}</b></td>
+        <td class="num">${label.k}</td>
+        <td class="num">${fmt(label.n)}</td>
+        <td class="num">${label.minClass ?? "≥10"}</td>
+        <td>${ok
+          ? `<span class="status completed"><i class="dot ok"></i>${state.lang === "zh" ? "可用 (n ≥ 10)" : "Usable (n ≥ 10)"}</span>`
+          : `<span class="status failed"><i class="dot run"></i>${state.lang === "zh" ? "稀有小类 (n < 10)" : "Rare class (n < 10)"}</span>`}</td>
+      </tr>`));
     }
     const tablePanel = el('<article class="panel"></article>');
-  tablePanel.append(table);
-  pane.append(tablePanel);
+    tablePanel.append(table);
+    pane.append(tablePanel);
   });
 }
 
@@ -1522,9 +1598,10 @@ document.querySelector(".rail-section").addEventListener("click", (event) => {
     state.epoch += 1;
     log.innerHTML = "";
     state.titleSource = null;
+    state.tabs = state.tabs.filter((t) => Boolean(document.querySelector(`#nav [data-view="${CSS.escape(t.id)}"]`)));
     $("#thread-title").textContent = tr("New session");
     renderHome();
-    openView("overview");
+    openView("home");
   } else if (session === "pam50") openTaskTab("brca-pam50");
   else if (session === "esca") openTaskTab("esca-clustering");
   else if (session === "pfi") openTaskTab("brca-pfi");
